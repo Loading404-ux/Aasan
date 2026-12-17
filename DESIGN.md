@@ -46,7 +46,44 @@ Object types: table, stage, dance_floor, buffet, bar, gate, open_side, washroom,
 
 Age groups: child, adult, senior. Special categories are tags on a member, each mapped to a weight.
 
-## 3. Solver (Python)
+## 3. Phase 1: drag-and-drop venue editor (2D)
+**Goal:** the planner draws the wedding place in a few minutes.
+
+**Layout:** object palette on the left, canvas in the centre, properties of the selected object on the right.
+
+| Group | Objects |
+|---|---|
+| Seating | Round table, rectangular table |
+| Event | Stage, dance floor (dance stage), bar, buffet |
+| Access | Gate, washroom, parking |
+| Climate and noise | Heater, open side, speaker |
+
+**Actions:** drag from palette, move, resize, rotate, duplicate, delete, undo, snap to 0.5 m grid, save and reload.
+
+**Rules:** objects stay inside the venue, overlaps are highlighted, each table gets a unique ID. Parking is drawn only and ignored by the solver.
+
+**Done when:** a venue with 50 tables can be built, saved and reloaded with every position unchanged.
+
+## 4. Phase 2: seating customisation and solver
+**Goal:** the planner sets who matters and why, and gets a valid plan.
+
+| Setting | Planner controls |
+|---|---|
+| Seats per table | Default for all, override per table |
+| Wheelchair spots | Number per table |
+| Age group | child, adult, senior, each with a priority weight |
+| Special category | VIP, close family, elder, custom tags with weights |
+| Special family member | Raise priority or pin to a table |
+| Avoid pairs | Two people or households |
+| Table warmth | Automatic, or forced warm or cold |
+
+**Priority:** a member's priority is the highest weight among their age group, categories and manual setting. Weights are not added, so tags cannot stack without limit.
+
+**Same-rank tie:** medical or mobility need, then older age, then better fit for the venue space (table size, walking distance), then earlier RSVP, then stable ID. The planner can pin to override.
+
+**Done when:** 400 synthetic guests are seated with 0 hard violations and a late family of 6 can be replanned.
+
+### Solver (Python)
 1. **Pre-check:** total seats, total wheelchair spots, household counts known. Fail early with numbers.
 2. **Group:** keep households whole; split only those larger than a table, keeping dependants with a caregiver.
 3. **Order:** pins, then wheelchair users, avoid pairs, high priority, large households, everyone else.
@@ -66,7 +103,25 @@ Normalise each term to 0–1 before weighting, or one term will swamp the others
 
 **Replan:** start from the current plan, place only new or changed groups, then allow limited moves with a high move cost. Show old table, new table and reason.
 
-## 4. API
+### Screens
+- **Guests:** table plus text box, unknown fields highlighted.
+- **Plan:** seated map, warmth heatmap toggle, reasons and unmet preferences.
+- **Changes:** before and after.
+
+## 5. Phase 3: 3D rendering (stretch)
+**Goal:** see the same venue and seating in 3D. Read-only, and started only after Phase 2 works.
+
+**Rendered:** stage, dance floor, tables, chairs, food court (buffet), bar, gate, washroom, parking, heaters and walking space. A newly added element appears with its type's colour.
+
+- react-three-fiber on the same venue JSON. No separate 3D data.
+- Boxes and cylinders only: stage as raised block, tables as cylinders, buffet and bar as counters.
+- Orbit, zoom, top view.
+- **Done when:** every 2D object shows at the same position in 3D. Colour by category. Click a table to see guests.
+- Reuse one geometry for chairs (instancing), since there are 400+.
+
+**Walking space** is calculated in 2D, then drawn in 3D: inflate each object by half the required aisle width on a grid, then check a path exists from the gate to every wheelchair table and on to the washroom. Defaults (design assumption, editable, not a legal standard): main aisle 1.5 m, other routes 0.9 m, plus room for pulled-out chairs.
+
+## 6. API
 | Route | Purpose |
 |---|---|
 | `POST /events` | Create event |
@@ -78,14 +133,7 @@ Normalise each term to 0–1 before weighting, or one term will swamp the others
 
 Store a `version` on each event and reject stale writes. With no login, use unguessable event IDs, and treat anyone holding the link as having access.
 
-## 5. Screens
-1. **Venue:** left palette, centre canvas with grid and snap, right properties panel.
-2. **Guests:** table plus text box. Unconfirmed or unknown fields highlighted.
-3. **Plan:** map with seats filled, warmth heatmap toggle, table list with reasons, violations and unmet preferences.
-4. **Changes:** before and after.
-5. **3D (stretch).**
-
-## 6. Visual direction
+## 7. Visual direction
 A winter wedding floor plan at night, readable first.
 
 | Token | Value | Use |
@@ -99,16 +147,9 @@ A winter wedding floor plan at night, readable first.
 
 Never use colour alone: add an icon or label for wheelchair, VIP and senior. One clean sans font with Devanagari support, such as Noto Sans.
 
-## 7. Phase 3: 3D
-- react-three-fiber on the same venue JSON. No separate 3D data.
-- Boxes and cylinders only: stage as raised block, tables as cylinders, buffet and bar as counters.
-- Orbit, zoom, top view. Colour by category. Click a table to see guests.
-- Reuse one geometry for chairs (instancing), since there are 400+.
-
-**Walking space** is calculated in 2D, then drawn in 3D: inflate each object by half the required aisle width on a grid, then check a path exists from the gate to every wheelchair table and on to the washroom. Defaults (design assumption, editable, not a legal standard): main aisle 1.5 m, other routes 0.9 m, plus room for pulled-out chairs.
-
 ## 8. Tests
 - Unit test each hard rule.
 - 100 random seeded guest lists: verifier finds 0 violations in every returned plan.
 - Edge cases: household larger than a table, too few wheelchair spots, two avoid people in one household, blocked route.
 - Replan: unchanged input moves nobody.
+
