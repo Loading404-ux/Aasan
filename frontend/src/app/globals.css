@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #1E1B2E;
+  --ivory: #FBF7EF;
+  --marigold: #E8A317;
+  --rani: #B0185A;
+  --peacock: #0F6E73;
+  --frost: #7BA7C7;
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-ivory: var(--ivory);
+  --color-marigold: var(--marigold);
+  --color-rani: var(--rani);
+  --color-peacock: var(--peacock);
+  --color-frost: var(--frost);
+  --font-sans: var(--font-noto-sans), system-ui, sans-serif;
+}
+
+body {
+  background-color: var(--ivory);
+  color: var(--ink);
+  font-family: var(--font-noto-sans), system-ui, sans-serif;
+}
+
+/* Tabular numbers for metre coordinates, seat counts, and dimensions */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
