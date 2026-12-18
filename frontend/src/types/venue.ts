@@ -14,6 +14,9 @@ export type VenueObjectType =
 
 export type TableShape = "round" | "rect" | "seat";
 export type SeatPriority = "normal" | "special" | "vip";
+export type WarmthOverride = "auto" | "warm" | "cold";
+export type TableSource = "auto" | "manual";
+export type BuffetServes = "veg" | "nonveg" | "both";
 
 export interface VenueObject {
   id: string;
@@ -35,9 +38,14 @@ export interface VenueObject {
   shape?: TableShape;
   seats?: number;
   wheelchairSpots?: number;
+  warmthOverride?: WarmthOverride;
+  source?: TableSource;
+  pinned?: boolean;
   priority?: SeatPriority;
   /** Per-seat priority for 4-seat round/rect tables */
   seatPriorities?: SeatPriority[];
+  /** Buffet properties */
+  serves?: BuffetServes;
   /** Gate / open_side draught flag */
   draught?: boolean;
 }
@@ -60,4 +68,5 @@ export interface PaletteItem {
   defaultSeats?: number;
   defaultWheelchairSpots?: number;
   defaultDraught?: boolean;
+  hidden?: boolean;
 }

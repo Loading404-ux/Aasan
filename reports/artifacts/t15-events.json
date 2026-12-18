@@ -1,0 +1,38 @@
+{
+  "a_post": {
+    "status": 201,
+    "eventId": "cc78f70e-a1f5-4f0c-9342-6c7f44427181",
+    "keys": [
+      "ok",
+      "event"
+    ]
+  },
+  "b_get": {
+    "status": 200,
+    "keys": [
+      "version",
+      "eventId",
+      "latestPlan",
+      "rules",
+      "guests",
+      "updatedAt",
+      "venue"
+    ]
+  },
+  "c_put_ok": {
+    "status": 200,
+    "newVersion": 2
+  },
+  "d_put_stale": {
+    "status": 409,
+    "body": "{\"ok\":false,\"message\":\"Stale write rejected: event was updated elsewhere. Reload first.\"}"
+  },
+  "e_get_unknown": {
+    "status": 404,
+    "body": "{\"ok\":false,\"message\":\"Event not found.\"}"
+  },
+  "f_invalid_post": {
+    "status": 400,
+    "body": "{\"ok\":false,\"message\":\"Request must include `venue`.\"}"
+  }
+}

@@ -1,0 +1,108 @@
+[
+  {
+    "index": 1,
+    "status": 200,
+    "usedLlm": true,
+    "households": [
+      {
+        "householdId": "P001",
+        "label": "dulhan ki nani aur behen",
+        "count": null,
+        "side": "bride",
+        "relation": "family",
+        "hasSenior": true,
+        "hasWheelchair": true,
+        "hasChild": false,
+        "diet": "veg"
+      }
+    ],
+    "questions": [
+      "How many guests are coming in dulhan ki nani aur behen household?",
+      "How many guests are in \"dulhan ki nani aur behen\"?"
+    ],
+    "approveDisabled": true
+  },
+  {
+    "index": 2,
+    "status": 200,
+    "usedLlm": true,
+    "households": [
+      {
+        "householdId": "P001",
+        "label": "Chacha aur mama",
+        "count": null,
+        "side": "both",
+        "relation": "family",
+        "hasSenior": false,
+        "hasWheelchair": false,
+        "hasChild": false,
+        "diet": "veg"
+      }
+    ],
+    "questions": [
+      "How many guests are coming from Chacha aur mama's household?",
+      "How many guests are in \"Chacha aur mama\"?"
+    ],
+    "approveDisabled": true
+  },
+  {
+    "index": 3,
+    "status": 200,
+    "usedLlm": true,
+    "households": [
+      {
+        "householdId": "P001",
+        "label": "Ladke ke papa ke office wale",
+        "count": 15,
+        "side": "groom",
+        "relation": "colleague",
+        "hasSenior": false,
+        "hasWheelchair": false,
+        "hasChild": false,
+        "diet": "veg"
+      }
+    ],
+    "questions": [],
+    "approveDisabled": false
+  },
+  {
+    "index": 4,
+    "status": 200,
+    "usedLlm": true,
+    "households": [
+      {
+        "householdId": "P001",
+        "label": "Sharma ji ka parivaar",
+        "count": 4,
+        "side": "both",
+        "relation": "family",
+        "hasSenior": false,
+        "hasWheelchair": false,
+        "hasChild": true,
+        "diet": "veg"
+      }
+    ],
+    "questions": [],
+    "approveDisabled": false
+  },
+  {
+    "index": 5,
+    "status": 200,
+    "usedLlm": true,
+    "households": [
+      {
+        "householdId": "P001",
+        "label": "Meri bua ji aur unka pati",
+        "count": 2,
+        "side": "both",
+        "relation": "family",
+        "hasSenior": true,
+        "hasWheelchair": true,
+        "hasChild": false,
+        "diet": "veg"
+      }
+    ],
+    "questions": [],
+    "approveDisabled": false
+  }
+]

@@ -25,7 +25,7 @@ export function ObjectPalette({ onAddObject }: ObjectPaletteProps) {
 
       <div className="flex-1 overflow-y-auto p-3 space-y-5">
         {GROUPS.map((group) => {
-          const items = PALETTE_ITEMS.filter((i) => i.group === group);
+          const items = PALETTE_ITEMS.filter((i) => i.group === group && !i.hidden);
           return (
             <div key={group}>
               <h3 className="text-xs font-medium text-ink/65 mb-2 px-1">{group}</h3>

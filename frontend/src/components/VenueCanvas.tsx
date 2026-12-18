@@ -13,13 +13,19 @@ import {
 } from "react-konva";
 import type Konva from "konva";
 import { PaletteItem, VenueData, VenueObject } from "@/types/venue";
-import { clampToVenue, snapToGrid } from "@/lib/venue-utils";
+import type { SolvePlan } from "@/engine/models";
+import { clampToVenue, getRoundTableRadius, snapToGrid } from "@/lib/venue-utils";
 
 interface VenueCanvasProps {
   venue: VenueData;
   selectedId: string | null;
   overlappingIds: Set<string>;
   snapEnabled: boolean;
+  readOnly?: boolean;
+  planOverlay?: {
+    plan: SolvePlan;
+    showHeatmap: boolean;
+  };
   onSelect: (id: string | null) => void;
   onUpdateObject: (obj: VenueObject, commitHistory?: boolean) => void;
   onDropNewObject: (item: PaletteItem, x: number, y: number) => void;
@@ -107,6 +113,8 @@ export function VenueCanvas({
   selectedId,
   overlappingIds,
   snapEnabled,
+  readOnly = false,
+  planOverlay,
   onSelect,
   onUpdateObject,
   onDropNewObject,
@@ -180,12 +188,43 @@ export function VenueCanvas({
   }
 
   return (
-    <div
-      ref={containerRef}
-      className="relative flex-1 overflow-auto bg-[#F3EDE0] p-6"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={handleDrop}
-    >
+    <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#F3EDE0]">
+      {/* Zoom Controls Bar (outside canvas area) */}
+      <div className="h-9 shrink-0 border-b border-ink/10 px-3 flex items-center justify-end gap-1 bg-ivory/90 text-xs font-medium text-ink">
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100))}
+          className="px-2 py-0.5 rounded hover:bg-ink/10 cursor-pointer"
+          title="Zoom out"
+        >
+          −
+        </button>
+        <span className="w-12 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.min(3, Math.round((z + 0.15) * 100) / 100))}
+          className="px-2 py-0.5 rounded hover:bg-ink/10 cursor-pointer"
+          title="Zoom in"
+        >
+          +
+        </button>
+        <div className="h-3.5 w-px bg-ink/15 mx-0.5" />
+        <button
+          type="button"
+          onClick={fitToScreen}
+          className="px-2 py-0.5 rounded hover:bg-ink/10 cursor-pointer"
+          title="Fit venue to screen"
+        >
+          Fit
+        </button>
+      </div>
+
+      <div
+        ref={containerRef}
+        className="relative flex-1 overflow-auto p-6"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={handleDrop}
+      >
       <div className="min-w-full min-h-full flex items-center justify-center">
         <div className="shadow-sm border border-ink/20 bg-ivory shrink-0">
           <Stage
@@ -245,7 +284,60 @@ export function VenueCanvas({
             {venue.objects.map((obj) => {
               const isSelected = obj.id === selectedId;
               const isOverlap = overlappingIds.has(obj.id);
-              const colors = getObjectColors(obj, isSelected, isOverlap);
+              let colors = getObjectColors(obj, isSelected, isOverlap);
+
+              let planIcons = "";
+              if (planOverlay && obj.type === "table") {
+                const groupIds = planOverlay.plan.tableAssignments[obj.id] ?? [];
+                const groups = planOverlay.plan.groups.filter((g) =>
+                  groupIds.includes(g.groupId)
+                );
+                const hasWc = groups.some((g) => g.hasWheelchair);
+                const hasVip = groups.some((g) => g.hasVip);
+                const hasSr = groups.some((g) => g.hasSenior);
+                const icons: string[] = [];
+                if (hasWc) icons.push("♿");
+                if (hasVip) icons.push("★");
+                if (hasSr) icons.push("Sr");
+                planIcons = icons.join(" ");
+
+                if (planOverlay.showHeatmap) {
+                  const warmth = planOverlay.plan.tableFeatures[obj.id]?.warmth ?? 0.5;
+                  colors = {
+                    fill:
+                      warmth >= 0.65
+                        ? "#E8A31755"
+                        : warmth <= 0.35
+                        ? "#7BA7C755"
+                        : "#FBF7EF",
+                    stroke: isSelected ? "#0F6E73" : warmth >= 0.65 ? "#E8A317" : warmth <= 0.35 ? "#7BA7C7" : "#1E1B2E",
+                    text: "#1E1B2E",
+                  };
+                } else if (groups.length > 0) {
+                  colors = {
+                    fill: hasVip
+                      ? "#B0185A26"
+                      : hasSr
+                      ? "#E8A31728"
+                      : hasWc
+                      ? "#0F6E7324"
+                      : "#1E1B2E12",
+                    stroke: isSelected
+                      ? "#0F6E73"
+                      : hasVip
+                      ? "#B0185A"
+                      : hasSr
+                      ? "#E8A317"
+                      : "#1E1B2E",
+                    text: "#1E1B2E",
+                  };
+                }
+              }
+
+              const effectiveR =
+                obj.type === "table" && obj.r !== undefined
+                  ? Math.max(obj.r, getRoundTableRadius(obj.seats ?? 4))
+                  : obj.r;
 
               return (
                 <Group
@@ -256,7 +348,7 @@ export function VenueCanvas({
                   x={obj.x * PX_PER_M}
                   y={obj.y * PX_PER_M}
                   rotation={obj.rotation ?? 0}
-                  draggable
+                  draggable={!readOnly}
                   onClick={() => onSelect(obj.id)}
                   onTap={() => onSelect(obj.id)}
                   onDragStart={() => onSelect(obj.id)}
@@ -286,10 +378,10 @@ export function VenueCanvas({
                     const nextY = snapToGrid(node.y() / PX_PER_M, snapEnabled);
 
                     let updated: VenueObject;
-                    if (obj.r !== undefined) {
+                    if (effectiveR !== undefined) {
                       const nextR = Math.max(
                         0.4,
-                        snapToGrid(obj.r * Math.max(scaleX, scaleY), snapEnabled, 0.25)
+                        snapToGrid(effectiveR * Math.max(scaleX, scaleY), snapEnabled, 0.25)
                       );
                       updated = {
                         ...obj,
@@ -351,9 +443,9 @@ export function VenueCanvas({
                   )}
 
                   {/* Main shape */}
-                  {obj.r !== undefined ? (
+                  {effectiveR !== undefined ? (
                     <Circle
-                      radius={obj.r * PX_PER_M}
+                      radius={effectiveR * PX_PER_M}
                       fill={colors.fill}
                       stroke={colors.stroke}
                       strokeWidth={isSelected ? 2.5 : 1.5}
@@ -374,10 +466,16 @@ export function VenueCanvas({
 
                   {/* ID / Custom Label */}
                   <Text
-                    text={obj.label?.trim() ? obj.label : obj.id}
-                    x={-((obj.r ? obj.r * 2 : obj.w ?? 2) * PX_PER_M) / 2}
-                    y={obj.type === "table" && obj.shape !== "seat" ? -9 : -5}
-                    width={(obj.r ? obj.r * 2 : obj.w ?? 2) * PX_PER_M}
+                    text={
+                      planIcons
+                        ? `${obj.label?.trim() ? obj.label : obj.id} ${planIcons}`
+                        : obj.label?.trim()
+                        ? obj.label
+                        : obj.id
+                    }
+                    x={-((effectiveR ? effectiveR * 2 : obj.w ?? 2) * PX_PER_M) / 2}
+                    y={-5}
+                    width={(effectiveR ? effectiveR * 2 : obj.w ?? 2) * PX_PER_M}
                     align="center"
                     fontFamily="Noto Sans, system-ui, sans-serif"
                     fontSize={obj.shape === "seat" ? 8 : 10}
@@ -391,14 +489,13 @@ export function VenueCanvas({
                   {/* Attached square seat boxes for round & rect tables (non-detachable) */}
                   {obj.type === "table" && obj.shape !== "seat" && (() => {
                     const count = Math.max(1, obj.seats ?? 4);
-                    const priorities = obj.seatPriorities ?? [];
                     const boxSize = 10;
                     return Array.from({ length: count }, (_, idx) => {
                       let sx = 0;
                       let sy = 0;
-                      if (obj.r !== undefined) {
+                      if (effectiveR !== undefined) {
                         const angle = (idx / count) * Math.PI * 2 - Math.PI / 2;
-                        const dist = obj.r * PX_PER_M + boxSize / 2 + 2;
+                        const dist = effectiveR * PX_PER_M + boxSize / 2 + 4;
                         sx = Math.cos(angle) * dist - boxSize / 2;
                         sy = Math.sin(angle) * dist - boxSize / 2;
                       } else {
@@ -410,21 +507,15 @@ export function VenueCanvas({
                         const rowLen = isTop ? topCount : count - topCount;
                         const step = wPx / (rowLen + 1);
                         sx = -wPx / 2 + step * (rowIdx + 1) - boxSize / 2;
-                        sy = isTop ? -dPx / 2 - boxSize - 2 : dPx / 2 + 2;
+                        sy = isTop ? -dPx / 2 - boxSize - 4 : dPx / 2 + 4;
                       }
-                      const p = priorities[idx] ?? obj.priority ?? "normal";
-                      const boxFill =
-                        p === "vip" ? "#B0185A" : p === "special" ? "#E8A317" : "#FBF7EF";
-                      const boxStroke =
-                        p === "vip" ? "#B0185A" : p === "special" ? "#E8A317" : "#1E1B2E";
-                      const textFill = p === "vip" ? "#FBF7EF" : "#1E1B2E";
                       return (
                         <Group key={idx} x={sx} y={sy} listening={false}>
                           <Rect
                             width={boxSize}
                             height={boxSize}
-                            fill={boxFill}
-                            stroke={boxStroke}
+                            fill="#FBF7EF"
+                            stroke="#1E1B2E"
                             strokeWidth={1}
                             cornerRadius={1}
                           />
@@ -436,84 +527,74 @@ export function VenueCanvas({
                             verticalAlign="middle"
                             fontSize={7}
                             fontStyle="bold"
-                            fill={textFill}
+                            fill="#1E1B2E"
                           />
                         </Group>
                       );
                     });
                   })()}
 
-                  {/* Table seats, wheelchair & priority indicator */}
-                  {obj.type === "table" && obj.shape !== "seat" && (
-                    <Text
-                      text={`${obj.seats ?? 0}s${
-                        obj.wheelchairSpots ? ` · WC:${obj.wheelchairSpots}` : ""
-                      }`}
-                      x={-((obj.r ? obj.r * 2 : obj.w ?? 2) * PX_PER_M) / 2}
-                      y={3}
-                      width={(obj.r ? obj.r * 2 : obj.w ?? 2) * PX_PER_M}
-                      align="center"
-                      fontFamily="Noto Sans, system-ui, sans-serif"
-                      fontSize={8}
-                      fill={colors.text}
-                      opacity={0.8}
-                      wrap="none"
-                      ellipsis
-                      listening={false}
-                    />
-                  )}
+                  {/* Table seats & wheelchair badge outside the table */}
+                  {obj.type === "table" && obj.shape !== "seat" && (() => {
+                    const badgeText = `${obj.seats ?? 0}s${
+                      obj.wheelchairSpots ? ` · WC:${obj.wheelchairSpots}` : ""
+                    }`;
+                    const badgeWidth = Math.max(30, badgeText.length * 6 + 10);
+                    const badgeHeight = 14;
+                    const badgeY =
+                      effectiveR !== undefined
+                        ? effectiveR * PX_PER_M + 15
+                        : ((obj.d ?? 1) * PX_PER_M) / 2 + 15;
+                    return (
+                      <Group x={-badgeWidth / 2} y={badgeY} listening={false}>
+                        <Rect
+                          width={badgeWidth}
+                          height={badgeHeight}
+                          fill="#FBF7EF"
+                          stroke="#1E1B2E"
+                          strokeWidth={1}
+                          cornerRadius={4}
+                        />
+                        <Text
+                          text={badgeText}
+                          width={badgeWidth}
+                          height={badgeHeight}
+                          align="center"
+                          verticalAlign="middle"
+                          fontFamily="Noto Sans, system-ui, sans-serif"
+                          fontSize={9}
+                          fontStyle="bold"
+                          fill="#1E1B2E"
+                        />
+                      </Group>
+                    );
+                  })()}
                 </Group>
               );
             })}
 
-            <Transformer
-              ref={transformerRef}
-              rotateEnabled
-              rotationSnaps={snapEnabled ? [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345] : []}
-              borderStroke="#0F6E73"
-              anchorStroke="#0F6E73"
-              anchorFill="#FBF7EF"
-              anchorSize={8}
-              boundBoxFunc={(oldBox, newBox) => {
-                if (newBox.width < 12 || newBox.height < 12) {
-                  return oldBox;
-                }
-                return newBox;
-              }}
-            />
+            {!readOnly && (
+              <Transformer
+                ref={transformerRef}
+                rotateEnabled
+                padding={10}
+                rotationSnaps={snapEnabled ? [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345] : []}
+                borderStroke="#0F6E73"
+                anchorStroke="#0F6E73"
+                anchorFill="#FBF7EF"
+                anchorSize={8}
+                boundBoxFunc={(oldBox, newBox) => {
+                  if (newBox.width < 12 || newBox.height < 12) {
+                    return oldBox;
+                  }
+                  return newBox;
+                }}
+              />
+            )}
           </Layer>
         </Stage>
         </div>
       </div>
-
-      {/* Zoom Controls */}
-      <div className="fixed bottom-5 right-80 z-10 flex items-center gap-1 rounded border border-ink/20 bg-ivory/95 px-2 py-1 shadow-sm text-xs font-medium text-ink">
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100))}
-          className="px-2 py-1 rounded hover:bg-ink/10 cursor-pointer"
-          title="Zoom out"
-        >
-          −
-        </button>
-        <span className="w-12 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.min(3, Math.round((z + 0.15) * 100) / 100))}
-          className="px-2 py-1 rounded hover:bg-ink/10 cursor-pointer"
-          title="Zoom in"
-        >
-          +
-        </button>
-        <div className="h-3.5 w-px bg-ink/15 mx-0.5" />
-        <button
-          type="button"
-          onClick={fitToScreen}
-          className="px-2 py-1 rounded hover:bg-ink/10 cursor-pointer"
-          title="Fit venue to screen"
-        >
-          Fit
-        </button>
       </div>
     </div>
   );

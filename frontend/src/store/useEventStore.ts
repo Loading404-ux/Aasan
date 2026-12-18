@@ -1,0 +1,493 @@
+"use client";
+
+import { create } from "zustand";
+import { GuestRow, GuestValidationError, GuestValidationWarning } from "@/types/guest";
+import { PaletteItem, VenueData, VenueObject } from "@/types/venue";
+import { clampToVenue, DEFAULT_VENUE, generateNextId } from "@/lib/venue-utils";
+import { generateSyntheticGuests } from "@/lib/guest-csv";
+import {
+  ClearanceConfig,
+  DEFAULT_CLEARANCES,
+  generateTableLayout,
+  reflowAutoTables,
+} from "@/lib/table-layout";
+import type { RulePack, SolvePlan } from "@/engine/models";
+
+export type WorkflowStep = "venue" | "guests" | "tables" | "rules" | "plan";
+
+export type FriendZone = "none" | "stage" | "dance_floor" | "bar" | "buffet" | "parking";
+
+export interface RuleRowItem {
+  id: string;
+  label: string;
+  type: "hard" | "soft";
+  weight: number; // 0 to 5
+  enabled: boolean;
+  softKey?: keyof RulePack["soft"];
+}
+
+export const DEFAULT_RULE_ROWS: RuleRowItem[] = [
+  { id: "hard_capacity", label: "Table capacity (seated <= seats)", type: "hard", weight: 5, enabled: true },
+  { id: "hard_avoid", label: "Hard avoid pairs never share a table", type: "hard", weight: 5, enabled: true },
+  { id: "hard_wheelchair", label: "Wheelchair spots + clear 0.9 m route", type: "hard", weight: 5, enabled: true },
+  { id: "hard_pin", label: "Pinned seats stay locked", type: "hard", weight: 5, enabled: true },
+  { id: "soft_elder_warmth", label: "Elder / mobility at warm tables", type: "soft", weight: 4, enabled: true, softKey: "elderWarmth" },
+  { id: "soft_avoid_dist", label: "Avoid pairs as far apart as possible", type: "soft", weight: 3, enabled: true, softKey: "avoidDistance" },
+  { id: "soft_vip_stage", label: "VIP / close family near stage", type: "soft", weight: 3, enabled: true, softKey: "vipStage" },
+  { id: "soft_hh_together", label: "Split households at adjacent tables", type: "soft", weight: 4, enabled: true, softKey: "householdTogether" },
+  { id: "soft_same_side", label: "Same side & friend groups together", type: "soft", weight: 2, enabled: true, softKey: "sameSideAge" },
+  { id: "soft_children_bar", label: "Children away from bar", type: "soft", weight: 3, enabled: true, softKey: "childrenFromBar" },
+  { id: "soft_diet_prox", label: "Diet proximity to matching buffet", type: "soft", weight: 3, enabled: true, softKey: "dietProximity" },
+  { id: "soft_jain_nonveg", label: "Jain households far from non-veg & bar", type: "soft", weight: 3, enabled: true, softKey: "jainFarNonveg" },
+  { id: "soft_speaker", label: "Seniors away from speakers", type: "soft", weight: 3, enabled: true, softKey: "speakerNoise" },
+  { id: "soft_move_cost", label: "Replan move cost (minimise moves)", type: "soft", weight: 5, enabled: true, softKey: "moveCost" },
+];
+
+export interface TablesDraft {
+  venue: VenueData;
+  mode: "keep" | "replace";
+  guestCount: number;
+  seatsPerTable: number;
+  bufferPercent: number;
+  tableShape: "round" | "rect";
+  clearances: ClearanceConfig;
+  placedCount: number;
+  requestedCount: number;
+  totalFittedTables: number;
+  totalTablesNeeded: number;
+  shortSeats: number;
+  fitMessage: string | null;
+}
+
+export interface RulesConfig {
+  rows: RuleRowItem[];
+  friendGroupZones: Record<string, FriendZone>;
+}
+
+interface EventStoreState {
+  activeStep: WorkflowStep;
+  venue: VenueData;
+  guests: GuestRow[];
+  guestErrors: GuestValidationError[];
+  guestWarnings: GuestValidationWarning[];
+  hasUnknownHinglishCount: boolean;
+  rules: RulesConfig;
+  latestPlan: SolvePlan | null;
+  latestVerify: { valid: boolean; violationCount: number } | null;
+  cloudEventId: string | null;
+  cloudVersion: number | null;
+  draft: TablesDraft | null;
+  clearances: ClearanceConfig;
+  history: VenueData[];
+  future: VenueData[];
+  selectedId: string | null;
+  snapEnabled: boolean;
+  reflowNotice: string | null;
+
+  setActiveStep: (step: WorkflowStep) => void;
+  setSelectedId: (id: string | null) => void;
+  setSnapEnabled: (enabled: boolean) => void;
+  setClearances: (clearances: ClearanceConfig) => void;
+  setHasUnknownHinglishCount: (blocked: boolean) => void;
+
+  updateVenueObject: (updated: VenueObject, commitHistory?: boolean) => void;
+  addVenueObject: (item: PaletteItem, x?: number, y?: number) => void;
+  duplicateVenueObject: (obj: VenueObject) => void;
+  deleteVenueObject: (id: string) => void;
+  updateVenueSize: (width: number, depth: number) => void;
+  clearVenue: () => void;
+  undo: () => void;
+  redo: () => void;
+
+  setGuests: (
+    guests: GuestRow[],
+    errors: GuestValidationError[],
+    warnings?: GuestValidationWarning[]
+  ) => void;
+  appendGuests: (newGuests: GuestRow[]) => void;
+  loadDemo: () => void;
+
+  updateRuleRow: (id: string, patch: Partial<RuleRowItem>) => void;
+  setFriendGroupZone: (group: string, zone: FriendZone) => void;
+  setLatestPlan: (
+    plan: SolvePlan | null,
+    verify?: { valid: boolean; violationCount: number } | null
+  ) => void;
+  setCloudMeta: (eventId: string | null, version: number | null) => void;
+  loadFromCloudRecord: (record: {
+    eventId: string;
+    version: number;
+    venue: VenueData;
+    guests: GuestRow[];
+    rules?: RulesConfig;
+    latestPlan?: SolvePlan | null;
+  }) => void;
+
+  generateDraft: (params: {
+    mode: "keep" | "replace";
+    guestCount: number;
+    seatsPerTable: number;
+    bufferPercent: number;
+    tableShape?: "round" | "rect";
+    clearances?: ClearanceConfig;
+    venueOverride?: VenueData;
+  }) => void;
+  discardDraft: () => void;
+  applyDraft: () => void;
+
+  reflowConflicts: () => void;
+  dismissReflowNotice: () => void;
+
+  exportEventJson: () => string;
+  importEventJson: (raw: unknown) => boolean;
+}
+
+const DEFAULT_RULES: RulesConfig = {
+  rows: DEFAULT_RULE_ROWS,
+  friendGroupZones: {},
+};
+
+export const useEventStore = create<EventStoreState>()((set, get) => ({
+  activeStep: "venue",
+  venue: DEFAULT_VENUE,
+  guests: [],
+  guestErrors: [],
+  guestWarnings: [],
+  hasUnknownHinglishCount: false,
+  rules: DEFAULT_RULES,
+  latestPlan: null,
+  latestVerify: null,
+  cloudEventId: null,
+  cloudVersion: null,
+  draft: null,
+  clearances: DEFAULT_CLEARANCES,
+  history: [],
+  future: [],
+  selectedId: null,
+  snapEnabled: true,
+  reflowNotice: null,
+
+  setActiveStep: (step) => set({ activeStep: step }),
+  setSelectedId: (id) => set({ selectedId: id }),
+  setSnapEnabled: (enabled) => set({ snapEnabled: enabled }),
+  setClearances: (clearances) => set({ clearances }),
+  setHasUnknownHinglishCount: (blocked) => set({ hasUnknownHinglishCount: blocked }),
+
+  updateVenueObject: (updated, commitHistory = true) =>
+    set((state) => ({
+      history: commitHistory ? [...state.history.slice(-29), state.venue] : state.history,
+      future: commitHistory ? [] : state.future,
+      reflowNotice: null,
+      venue: {
+        ...state.venue,
+        objects: state.venue.objects.map((o) => (o.id === updated.id ? updated : o)),
+      },
+    })),
+
+  addVenueObject: (item, x, y) =>
+    set((state) => {
+      const id = generateNextId(item.type, state.venue.objects);
+      const newObj: VenueObject = clampToVenue(
+        {
+          id,
+          type: item.type,
+          shape: item.shape,
+          x: x ?? state.venue.width / 2,
+          y: y ?? state.venue.depth / 2,
+          rotation: 0,
+          r: item.defaultR,
+          w: item.defaultW,
+          d: item.defaultD,
+          seats: item.defaultSeats,
+          wheelchairSpots: item.defaultWheelchairSpots,
+          draught: item.defaultDraught,
+          source: item.type === "table" ? "manual" : undefined,
+          serves: item.type === "buffet" ? "both" : undefined,
+        },
+        state.venue.width,
+        state.venue.depth
+      );
+      return {
+        history: [...state.history.slice(-29), state.venue],
+        future: [],
+        selectedId: id,
+        reflowNotice: null,
+        venue: { ...state.venue, objects: [...state.venue.objects, newObj] },
+      };
+    }),
+
+  duplicateVenueObject: (obj) =>
+    set((state) => {
+      const id = generateNextId(obj.type, state.venue.objects);
+      const copy = clampToVenue(
+        {
+          ...obj,
+          id,
+          x: obj.x + 1.5,
+          y: obj.y + 1.5,
+          source: obj.type === "table" ? "manual" : obj.source,
+        },
+        state.venue.width,
+        state.venue.depth
+      );
+      return {
+        history: [...state.history.slice(-29), state.venue],
+        future: [],
+        selectedId: id,
+        reflowNotice: null,
+        venue: { ...state.venue, objects: [...state.venue.objects, copy] },
+      };
+    }),
+
+  deleteVenueObject: (id) =>
+    set((state) => ({
+      history: [...state.history.slice(-29), state.venue],
+      future: [],
+      selectedId: state.selectedId === id ? null : state.selectedId,
+      reflowNotice: null,
+      venue: {
+        ...state.venue,
+        objects: state.venue.objects.filter((o) => o.id !== id),
+      },
+    })),
+
+  updateVenueSize: (width, depth) =>
+    set((state) => ({
+      history: [...state.history.slice(-29), state.venue],
+      future: [],
+      reflowNotice: null,
+      venue: {
+        width,
+        depth,
+        objects: state.venue.objects.map((o) => clampToVenue(o, width, depth)),
+      },
+    })),
+
+  clearVenue: () =>
+    set((state) => {
+      if (state.venue.objects.length === 0) return state;
+      return {
+        history: [...state.history.slice(-29), state.venue],
+        future: [],
+        selectedId: null,
+        reflowNotice: null,
+        venue: { ...state.venue, objects: [] },
+      };
+    }),
+
+  undo: () =>
+    set((state) => {
+      if (state.history.length === 0) return state;
+      const previous = state.history[state.history.length - 1];
+      return {
+        venue: previous,
+        history: state.history.slice(0, -1),
+        future: [state.venue, ...state.future.slice(0, 29)],
+        reflowNotice: null,
+      };
+    }),
+
+  redo: () =>
+    set((state) => {
+      if (state.future.length === 0) return state;
+      const next = state.future[0];
+      return {
+        venue: next,
+        history: [...state.history.slice(-29), state.venue],
+        future: state.future.slice(1),
+        reflowNotice: null,
+      };
+    }),
+
+  setGuests: (guests, errors, warnings = []) =>
+    set({ guests, guestErrors: errors, guestWarnings: warnings }),
+
+  appendGuests: (newGuests) =>
+    set((state) => ({
+      guests: [...state.guests, ...newGuests],
+    })),
+
+  loadDemo: () =>
+    set({
+      venue: DEFAULT_VENUE,
+      guests: generateSyntheticGuests(392),
+      guestErrors: [],
+      guestWarnings: [],
+      hasUnknownHinglishCount: false,
+      draft: null,
+      latestPlan: null,
+      latestVerify: null,
+      history: [],
+      future: [],
+      selectedId: null,
+      reflowNotice: null,
+    }),
+
+  updateRuleRow: (id, patch) =>
+    set((state) => ({
+      rules: {
+        ...state.rules,
+        rows: state.rules.rows.map((r) =>
+          r.id === id ? { ...r, ...patch, enabled: r.type === "hard" ? true : patch.enabled ?? r.enabled } : r
+        ),
+      },
+    })),
+
+  setFriendGroupZone: (group, zone) =>
+    set((state) => ({
+      rules: {
+        ...state.rules,
+        friendGroupZones: { ...state.rules.friendGroupZones, [group]: zone },
+      },
+    })),
+
+  setLatestPlan: (plan, verify = null) =>
+    set({ latestPlan: plan, latestVerify: verify }),
+
+  setCloudMeta: (eventId, version) =>
+    set({ cloudEventId: eventId, cloudVersion: version }),
+
+  loadFromCloudRecord: (record) =>
+    set({
+      cloudEventId: record.eventId,
+      cloudVersion: record.version,
+      venue: record.venue,
+      guests: Array.isArray(record.guests) ? record.guests : [],
+      guestErrors: [],
+      guestWarnings: [],
+      rules: record.rules?.rows ? record.rules : DEFAULT_RULES,
+      latestPlan: record.latestPlan ?? null,
+      latestVerify: record.latestPlan ? { valid: true, violationCount: 0 } : null,
+      draft: null,
+      history: [],
+      future: [],
+      selectedId: null,
+      reflowNotice: null,
+    }),
+
+  generateDraft: ({
+    mode,
+    guestCount,
+    seatsPerTable,
+    bufferPercent,
+    tableShape = "round",
+    clearances,
+    venueOverride,
+  }) => {
+    const state = get();
+    const activeClearances = clearances ?? state.clearances;
+    const baseVenue = venueOverride ?? state.venue;
+    const safeSeats = Math.max(2, seatsPerTable);
+    const safeGuests = Math.max(0, guestCount);
+    const safeBuffer = Math.max(0, bufferPercent);
+    const totalTablesNeeded = Math.ceil(
+      (safeGuests * (1 + safeBuffer / 100)) / safeSeats
+    );
+
+    const result = generateTableLayout({
+      venue: baseVenue,
+      mode,
+      totalTablesNeeded,
+      seatsPerTable: safeSeats,
+      guestCount: safeGuests,
+      bufferPercent: safeBuffer,
+      tableShape,
+      clearances: activeClearances,
+    });
+
+    set({
+      clearances: activeClearances,
+      draft: {
+        venue: result.nextVenue,
+        mode,
+        guestCount: safeGuests,
+        seatsPerTable: safeSeats,
+        bufferPercent: safeBuffer,
+        tableShape,
+        clearances: activeClearances,
+        placedCount: result.placedCount,
+        requestedCount: result.requestedCount,
+        totalFittedTables: result.totalFittedTables,
+        totalTablesNeeded: result.totalTablesNeeded,
+        shortSeats: result.shortSeats,
+        fitMessage: result.fitMessage,
+      },
+    });
+  },
+
+  discardDraft: () => set({ draft: null }),
+
+  applyDraft: () =>
+    set((state) => {
+      if (!state.draft) return state;
+      return {
+        history: [...state.history.slice(-29), state.venue],
+        future: [],
+        venue: state.draft.venue,
+        draft: null,
+        selectedId: null,
+        reflowNotice: null,
+        activeStep: "venue",
+      };
+    }),
+
+  reflowConflicts: () =>
+    set((state) => {
+      const result = reflowAutoTables(state.venue, state.clearances);
+      if (result.movedCount === 0 && result.totalAutoTables > 0 && result.beforeConflicts > 0) {
+        return {
+          reflowNotice: `Cannot re-flow: not all ${result.totalAutoTables} auto tables fit with the current object positions. No tables were deleted.`,
+        };
+      }
+      return {
+        history: [...state.history.slice(-29), state.venue],
+        future: [],
+        venue: result.nextVenue,
+        reflowNotice: `Re-flowed ${result.movedCount} auto tables: ${result.beforeConflicts} conflicting -> ${result.afterConflicts} conflicting.`,
+      };
+    }),
+
+  dismissReflowNotice: () => set({ reflowNotice: null }),
+
+  exportEventJson: () => {
+    const state = get();
+    return JSON.stringify(
+      {
+        version: 1,
+        venue: state.venue,
+        guests: state.guests,
+        rules: state.rules,
+        latestPlan: state.latestPlan,
+      },
+      null,
+      2
+    );
+  },
+
+  importEventJson: (raw) => {
+    if (!raw || typeof raw !== "object") return false;
+    const parsed = raw as {
+      venue?: VenueData;
+      guests?: GuestRow[];
+      rules?: RulesConfig;
+      latestPlan?: SolvePlan | null;
+    } & VenueData;
+    const nextVenue = parsed.venue ?? parsed;
+    if (!nextVenue || !Array.isArray(nextVenue.objects)) return false;
+
+    set((state) => ({
+      history: [...state.history.slice(-29), state.venue],
+      future: [],
+      venue: nextVenue,
+      guests: Array.isArray(parsed.guests) ? parsed.guests : state.guests,
+      guestErrors: Array.isArray(parsed.guests) ? [] : state.guestErrors,
+      guestWarnings: [],
+      rules: parsed.rules?.rows ? parsed.rules : state.rules,
+      latestPlan: parsed.latestPlan ?? null,
+      draft: null,
+      selectedId: null,
+      reflowNotice: null,
+    }));
+    return true;
+  },
+}));

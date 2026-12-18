@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { SeatPriority, VenueData, VenueObject } from "@/types/venue";
-import { clampToVenue, PALETTE_ITEMS } from "@/lib/venue-utils";
+import { BuffetServes, VenueData, VenueObject, WarmthOverride } from "@/types/venue";
+import { clampToVenue, getRoundTableRadius, PALETTE_ITEMS } from "@/lib/venue-utils";
 
 interface PropertiesPanelProps {
   venue: VenueData;
@@ -61,7 +61,6 @@ export function PropertiesPanel({
         <div className="mt-2 p-3 rounded border border-ink/10 bg-white text-xs text-ink/75 space-y-1.5">
           <p className="font-medium text-ink">Tips</p>
           <p>Select any object on the floor to move, resize, rotate, or edit its seats.</p>
-          <p>Parking is drawn as scenery and ignored by the seating solver.</p>
         </div>
       </aside>
     );
@@ -73,11 +72,24 @@ export function PropertiesPanel({
     onUpdateObject(next, true);
   }
 
-  const description = PALETTE_ITEMS.find(
+  const paletteDescription = PALETTE_ITEMS.find(
     (item) =>
       item.type === selectedObject.type &&
       (item.shape === undefined || item.shape === selectedObject.shape)
   )?.description;
+
+  const description =
+    selectedObject.type === "table" && selectedObject.shape !== "seat"
+      ? `${selectedObject.shape === "rect" ? "Rectangular" : "Circular"} ${
+          selectedObject.seats ?? 4
+        }-seat table.${
+          selectedObject.wheelchairSpots
+            ? ` ${selectedObject.wheelchairSpots} wheelchair ${
+                selectedObject.wheelchairSpots === 1 ? "spot" : "spots"
+              }.`
+            : ""
+        }`
+      : paletteDescription;
 
   return (
     <aside className="w-72 shrink-0 border-l border-ink/15 bg-ivory p-4 flex flex-col gap-4 overflow-y-auto">
@@ -189,7 +201,14 @@ export function PropertiesPanel({
                 min={1}
                 max={24}
                 value={selectedObject.seats ?? 10}
-                onChange={(e) => updateField({ seats: Math.max(1, Number(e.target.value)) })}
+                onChange={(e) => {
+                  const nextSeats = Math.max(1, Number(e.target.value));
+                  const patch: Partial<VenueObject> = { seats: nextSeats };
+                  if (selectedObject.r !== undefined) {
+                    patch.r = getRoundTableRadius(nextSeats);
+                  }
+                  updateField(patch);
+                }}
                 className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums focus:outline-none focus:border-peacock"
               />
             </label>
@@ -207,59 +226,19 @@ export function PropertiesPanel({
           </div>
 
           <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-            Table / Seat Priority
+            Warmth Override
             <select
-              value={selectedObject.priority ?? "normal"}
-              onChange={(e) => {
-                const nextP = e.target.value as SeatPriority;
-                const count = selectedObject.seats ?? 4;
-                updateField({
-                  priority: nextP,
-                  seatPriorities: Array.from({ length: count }, () => nextP),
-                });
-              }}
+              value={selectedObject.warmthOverride ?? "auto"}
+              onChange={(e) =>
+                updateField({ warmthOverride: e.target.value as WarmthOverride })
+              }
               className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm text-ink focus:outline-none focus:border-peacock"
             >
-              <option value="normal">Normal</option>
-              <option value="special">Special</option>
-              <option value="vip">VIP</option>
+              <option value="auto">Auto</option>
+              <option value="warm">Warm</option>
+              <option value="cold">Cold</option>
             </select>
           </label>
-
-          {selectedObject.shape !== "seat" && (
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-ink/80">
-                Individual Seats (1–{selectedObject.seats ?? 4})
-              </p>
-              <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-1">
-                {Array.from({ length: selectedObject.seats ?? 4 }, (_, idx) => {
-                  const list = selectedObject.seatPriorities ?? [];
-                  return (
-                    <label key={idx} className="flex flex-col gap-1 text-[11px] text-ink/75">
-                      Seat {idx + 1}
-                      <select
-                        value={list[idx] ?? selectedObject.priority ?? "normal"}
-                        onChange={(e) => {
-                          const count = selectedObject.seats ?? 4;
-                          const next = Array.from(
-                            { length: count },
-                            (_, i) => list[i] ?? selectedObject.priority ?? "normal"
-                          );
-                          next[idx] = e.target.value as SeatPriority;
-                          updateField({ seatPriorities: next });
-                        }}
-                        className="px-2 py-1 rounded border border-ink/20 bg-white text-xs text-ink focus:outline-none focus:border-peacock"
-                      >
-                        <option value="normal">Normal</option>
-                        <option value="special">Special</option>
-                        <option value="vip">VIP</option>
-                      </select>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -272,6 +251,21 @@ export function PropertiesPanel({
             className="accent-peacock"
           />
           Cold draught source
+        </label>
+      )}
+
+      {selectedObject.type === "buffet" && (
+        <label className="flex flex-col gap-1 pt-2 border-t border-ink/10 text-xs font-medium text-ink/80">
+          Serves
+          <select
+            value={selectedObject.serves ?? "both"}
+            onChange={(e) => updateField({ serves: e.target.value as BuffetServes })}
+            className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm text-ink focus:outline-none focus:border-peacock"
+          >
+            <option value="both">Both (Veg &amp; Non-veg)</option>
+            <option value="veg">Veg</option>
+            <option value="nonveg">Non-veg</option>
+          </select>
         </label>
       )}
 

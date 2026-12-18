@@ -1,0 +1,40 @@
+household_id,name,age,age_group,side,relation,friend_group,needs,diet,avoid_with,avoid_level,rsvp_at
+E001,Ravi Kumar,45,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E001,Sita Kumar,43,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+,Missing Household,40,adult,bride,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E002,Wrong Side,40,adult,bridee,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E003,Ghost Avoid,40,adult,bride,family,,none,veg,H999,hard,2026-12-10T10:00:00+05:30
+E004,Ravi Kumar,30,adult,groom,friend,,none,veg,,,2026-12-10T10:00:00+05:30
+E005,Bad Age,abc,adult,bride,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E006,Age Mismatch,70,adult,bride,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E007,Odd Need,50,adult,groom,family,,crutches,veg,,,2026-12-10T10:00:00+05:30
+E008,Odd Relation,35,adult,groom,neighbour,,none,veg,,,2026-12-10T10:00:00+05:30
+E009,,30,adult,bride,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E010,Bad Date,30,adult,bride,family,,none,veg,,,tomorrow
+E011,Level Only,30,adult,bride,family,,none,veg,,hard,2026-12-10T10:00:00+05:30
+E012,Target Only,30,adult,bride,family,,none,veg,E001,,2026-12-10T10:00:00+05:30
+E013,Little Mina,6,child,bride,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E013,Little Rohit,9,child,bride,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E014,Self Avoider,40,adult,groom,family,,none,veg,E014,hard,2026-12-10T10:00:00+05:30
+E014,Other Member,38,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E015,Wheelchair Person 1,61,senior,bride,family,,wheelchair,veg,,,2026-12-10T10:00:00+05:30
+E015,Wheelchair Person 2,62,senior,bride,family,,wheelchair,veg,,,2026-12-10T10:00:00+05:30
+E015,Wheelchair Person 3,63,senior,bride,family,,wheelchair,veg,,,2026-12-10T10:00:00+05:30
+E015,Wheelchair Person 4,64,senior,bride,family,,wheelchair,veg,,,2026-12-10T10:00:00+05:30
+E015,Wheelchair Person 5,65,senior,bride,family,,wheelchair,veg,,,2026-12-10T10:00:00+05:30
+E015,Wheelchair Person 6,66,senior,bride,family,,wheelchair,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 1,31,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 2,32,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 3,33,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 4,34,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 5,35,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 6,36,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 7,37,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 8,38,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 9,39,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 10,40,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 11,41,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E016,Big Family Member 12,42,adult,groom,family,,none,veg,,,2026-12-10T10:00:00+05:30
+E017,  Spaces Person  ,34,adult,  BRIDE ,FAMILY,,NONE,Veg,,,2026-12-10T10:00:00+05:30
+E018,आरव शर्मा,32,adult,groom,friend,groom college friends,none,veg,,,2026-12-10T10:00:00+05:30
+E019,"Sharma, Rohan",29,adult,groom,friend,groom college friends,none,nonveg,,,2026-12-10T10:00:00+05:30

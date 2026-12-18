@@ -7,7 +7,7 @@ export const PALETTE_ITEMS: PaletteItem[] = [
     type: "table",
     shape: "round",
     name: "Round Table",
-    description: "Circular 4-seat table. Each seat (1–4) has its own priority.",
+    description: "Circular table. Edit seat count, wheelchair spots, and warmth override.",
     group: "Seating",
     defaultR: 0.9,
     defaultSeats: 4,
@@ -17,23 +17,12 @@ export const PALETTE_ITEMS: PaletteItem[] = [
     type: "table",
     shape: "rect",
     name: "Rect Table",
-    description: "Rectangular 4-seat table. Each seat (1–4) has its own priority.",
+    description: "Rectangular table. Edit seat count, wheelchair spots, and warmth override.",
     group: "Seating",
     defaultW: 2.4,
     defaultD: 1.0,
     defaultSeats: 4,
     defaultWheelchairSpots: 1,
-  },
-  {
-    type: "table",
-    shape: "seat",
-    name: "Chair",
-    description: "Square chair (1 seat). Click to add 1 or a row/grid of chairs.",
-    group: "Seating",
-    defaultW: 0.6,
-    defaultD: 0.6,
-    defaultSeats: 1,
-    defaultWheelchairSpots: 0,
   },
   {
     type: "stage",
@@ -99,6 +88,7 @@ export const PALETTE_ITEMS: PaletteItem[] = [
     group: "Access",
     defaultW: 1.5,
     defaultD: 8,
+    hidden: true,
   },
   {
     type: "heater",
@@ -155,9 +145,20 @@ export function snapToGrid(value: number, enabled: boolean, step = GRID_STEP): n
   return Math.round(value / step) * step;
 }
 
+/** Derive minimum round table radius (in metres) from seat count so chairs do not overlap. */
+export function getRoundTableRadius(seats: number): number {
+  const safeSeats = Math.max(1, seats);
+  const derived = Math.round(((safeSeats * 0.75) / (2 * Math.PI)) * 10) / 10;
+  return Math.max(0.9, derived);
+}
+
 export function getObjectHalfExtents(obj: VenueObject): { hx: number; hy: number } {
   if (obj.r !== undefined) {
-    return { hx: obj.r, hy: obj.r };
+    const r =
+      obj.type === "table" && obj.seats !== undefined
+        ? Math.max(obj.r, getRoundTableRadius(obj.seats))
+        : obj.r;
+    return { hx: r, hy: r };
   }
   const w = obj.w ?? 2;
   const d = obj.d ?? 2;
@@ -221,8 +222,8 @@ export const DEFAULT_VENUE: VenueData = {
     { id: "DF1", type: "dance_floor", x: 20, y: 8.5, w: 6, d: 5, rotation: 0 },
     { id: "G1", type: "gate", x: 1.5, y: 15, w: 3, d: 0.5, rotation: 90, draught: true },
     { id: "H1", type: "heater", x: 10, y: 8, r: 0.5, rotation: 0 },
-    { id: "T1", type: "table", shape: "round", x: 8, y: 6, r: 0.9, seats: 10, wheelchairSpots: 1, rotation: 0 },
-    { id: "T2", type: "table", shape: "round", x: 12, y: 6, r: 0.9, seats: 10, wheelchairSpots: 0, rotation: 0 },
-    { id: "BF1", type: "buffet", x: 35, y: 12, w: 1.5, d: 6, rotation: 0 },
+    { id: "T1", type: "table", shape: "round", x: 8, y: 6, r: 1.2, seats: 10, wheelchairSpots: 1, rotation: 0 },
+    { id: "T2", type: "table", shape: "round", x: 12, y: 6, r: 1.2, seats: 10, wheelchairSpots: 0, rotation: 0 },
+    { id: "BF1", type: "buffet", x: 35, y: 12, w: 1.5, d: 6, rotation: 0, serves: "both" },
   ],
 };
