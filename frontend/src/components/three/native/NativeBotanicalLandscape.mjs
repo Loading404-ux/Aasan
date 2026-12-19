@@ -31,7 +31,7 @@ const geometry = (out) => {
     if(out.uv.length)g.setAttribute("uv",new Float32BufferAttribute(out.uv,2));
     g.computeVertexNormals();g.computeBoundingSphere();return g;
 };
-export function NativeBotanicalLandscape({venue,setting,night,axis,heroOak=false,leafLighting,branchLighting}){
+export function NativeBotanicalLandscape({venue,setting,night,axis,heroOak=false,leafLighting,branchLighting,showRidges=true}){
     const {width,depth}=venue, protectedKey=JSON.stringify(botanicalProtection(venue));
     const atlas=useMemo(() => createBotanicalAtlas(), []);
     const land=useMemo(()=>{
@@ -44,7 +44,7 @@ export function NativeBotanicalLandscape({venue,setting,night,axis,heroOak=false
     // One alpha-cut draw, one grounded bark draw, and one soft far-ridge draw.
     // No transparent sorting, no per-leaf meshes, no new light or shadow pass.
     return jsxs(Fragment,{children:[
-        ridge&&jsx("mesh",{name:"AasanBotanicalHills",geometry:ridge,children:jsx("meshStandardMaterial",{vertexColors:true,side:DoubleSide,roughness:1})}),
+        showRidges&&ridge&&jsx("mesh",{name:"AasanBotanicalHills",geometry:ridge,children:jsx("meshStandardMaterial",{vertexColors:true,side:DoubleSide,roughness:1})}),
         bark&&jsx("mesh",{name:"AasanBotanicalTrunks",geometry:bark,receiveShadow:false,children:jsx("meshStandardMaterial",{
             vertexColors:true,roughness:.98,color:night?"#999590":"#ded6c9",...(branchLighting??{})
         },branchLighting?"bark-moon":"bark")}),
