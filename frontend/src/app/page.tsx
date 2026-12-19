@@ -39,8 +39,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { detectOverlaps } from "@/lib/venue-utils";
-import { detectAutoTableConflicts, detectOutOfBounds } from "@/lib/table-layout";
+import { detectOverlaps, isRoutedAisle } from "@/lib/venue-utils";
+import { detectAutoTableConflicts, detectOutOfBounds, findConflictingPaths } from "@/lib/table-layout";
 import {
   isSoundMuted,
   playClick,
@@ -204,6 +204,11 @@ export default function VenueEditorPage() {
     [venue, clearances]
   );
   const conflictCount = conflictingAutoIds.size;
+  const conflictingPaths = useMemo(
+    () => findConflictingPaths(venue, conflictingAutoIds, clearances),
+    [venue, conflictingAutoIds, clearances]
+  );
+  const editableConflictPath = conflictingPaths.find((path) => !isRoutedAisle(path));
   const outOfBoundsItems = useMemo(
     () => detectOutOfBounds(venue, clearances),
     [venue, clearances]
@@ -744,10 +749,7 @@ export default function VenueEditorPage() {
             </span>
             <button
               type="button"
-              onClick={() => {
-                reflowConflicts();
-                toast.info("Re-flow complete");
-              }}
+              onClick={reflowConflicts}
               className="aasan-press px-3 py-1 rounded-lg bg-[#b0185a] text-white hover:bg-[#93144a] font-semibold cursor-pointer"
             >
               Re-flow
@@ -770,10 +772,7 @@ export default function VenueEditorPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  reflowConflicts();
-                  toast.info("Re-flow complete");
-                }}
+                onClick={reflowConflicts}
                 className="aasan-press px-3 py-1 rounded-lg bg-peacock text-ivory hover:bg-peacock/90 font-semibold cursor-pointer"
               >
                 Re-flow
@@ -783,15 +782,40 @@ export default function VenueEditorPage() {
         )}
 
         {activeStep === "venue" && reflowNotice && (
-          <div className="aasan-fade-up mx-3 mt-2 shrink-0 rounded-xl border border-peacock/30 bg-peacock/12 px-4 py-2 flex items-center justify-between text-xs text-peacock">
-            <span className="font-medium">{reflowNotice}</span>
-            <button
-              type="button"
-              onClick={dismissReflowNotice}
-              className="text-xs underline cursor-pointer"
-            >
-              Dismiss
-            </button>
+          <div
+            role="status"
+            className={`aasan-fade-up mx-3 mt-2 shrink-0 rounded-xl border px-4 py-2 text-xs ${conflictCount > 0 ? "border-rani/35 bg-rani/12 text-rani" : "border-peacock/30 bg-peacock/12 text-peacock"}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium">{reflowNotice}</span>
+              <button
+                type="button"
+                onClick={dismissReflowNotice}
+                className="text-xs underline cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+            {conflictCount > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span>
+                  {conflictingPaths.length > 0
+                    ? `Conflicting paths: ${conflictingPaths.map((path) => path.label?.trim() || path.id).join(", ")}. ${editableConflictPath ? "Move an editable path or enlarge the venue" : "Regenerate auto aisles in Tables or enlarge the venue"}, then re-flow again.`
+                    : "Check pinned tables and clearances, or make more space before trying again."}
+                </span>
+                {editableConflictPath && (
+                  <button type="button" onClick={() => setSelectedId(editableConflictPath.id)} className="font-semibold underline underline-offset-2">
+                    Inspect {editableConflictPath.label?.trim() || editableConflictPath.id}
+                  </button>
+                )}
+                <button type="button" onClick={() => updateVenueSize(venue.width + 5, venue.depth)} className="font-semibold underline underline-offset-2">
+                  Venue +5 m wide
+                </button>
+                <button type="button" onClick={() => updateVenueSize(venue.width, venue.depth + 5)} className="font-semibold underline underline-offset-2">
+                  Venue +5 m deep
+                </button>
+              </div>
+            )}
           </div>
         )}
 

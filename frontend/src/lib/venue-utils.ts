@@ -422,6 +422,49 @@ export function isRoutedAisle(obj: VenueObject): boolean {
   return obj.type === "path" && obj.kind === "aisle" && (obj.points?.length ?? 0) >= 2;
 }
 
+type FootprintObject = Pick<VenueObject, "x" | "y" | "w" | "d" | "r" | "seats" | "rotation">;
+
+function footprintAxes(rotation: number) {
+  const angle = (rotation * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return [{ x: cos, y: sin }, { x: -sin, y: cos }] as const;
+}
+
+/** Exact circular or oriented rectangular table versus a manual path rectangle. */
+export function tableIntersectsManualPath(
+  table: FootprintObject,
+  path: FootprintObject,
+  chairDepth = 0
+): boolean {
+  const [pu, pv] = footprintAxes(path.rotation);
+  const pathHalfW = (path.w ?? 2) / 2;
+  const pathHalfD = (path.d ?? 2) / 2;
+  const dx = table.x - path.x;
+  const dy = table.y - path.y;
+  const eps = 1e-6;
+
+  if (table.r !== undefined) {
+    const radius = Math.max(table.r, table.seats !== undefined ? getRoundTableRadius(table.seats) : 0) + chairDepth;
+    const nearestX = Math.max(0, Math.abs(dx * pu.x + dy * pu.y) - pathHalfW);
+    const nearestY = Math.max(0, Math.abs(dx * pv.x + dy * pv.y) - pathHalfD);
+    return Math.hypot(nearestX, nearestY) < radius - eps;
+  }
+
+  const [tu, tv] = footprintAxes(table.rotation);
+  const tableHalfW = (table.w ?? 2) / 2;
+  // Extend the table's local depth, then rotate. World-Y padding is wrong for 90° tables.
+  const tableHalfD = (table.d ?? 2) / 2 + chairDepth;
+  return [pu, pv, tu, tv].every((axis) => {
+    const projection = Math.abs(dx * axis.x + dy * axis.y);
+    const pathRadius = pathHalfW * Math.abs(pu.x * axis.x + pu.y * axis.y) +
+      pathHalfD * Math.abs(pv.x * axis.x + pv.y * axis.y);
+    const tableRadius = tableHalfW * Math.abs(tu.x * axis.x + tu.y * axis.y) +
+      tableHalfD * Math.abs(tv.x * axis.x + tv.y * axis.y);
+    return projection < pathRadius + tableRadius - eps;
+  });
+}
+
 export function detectOverlaps(objects: VenueObject[]): Set<string> {
   objects = objects.filter((obj) => !isRoutedAisle(obj));
   const overlapping = new Set<string>();
@@ -435,6 +478,13 @@ export function detectOverlaps(objects: VenueObject[]): Set<string> {
         const dy = a.y - b.y;
         const minDist = a.r + b.r;
         if (dx * dx + dy * dy < minDist * minDist - 0.001) {
+          overlapping.add(a.id);
+          overlapping.add(b.id);
+        }
+        continue;
+      }
+      if ((a.type === "table" && b.type === "path") || (b.type === "table" && a.type === "path")) {
+        if (a.type === "table" ? tableIntersectsManualPath(a, b) : tableIntersectsManualPath(b, a)) {
           overlapping.add(a.id);
           overlapping.add(b.id);
         }

@@ -509,9 +509,11 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
   reflowConflicts: () =>
     set((state) => {
       const result = reflowAutoTables(state.venue, state.clearances);
-      if (result.movedCount === 0 && result.totalAutoTables > 0 && result.beforeConflicts > 0) {
+      if (result.movedCount === 0) {
         return {
-          reflowNotice: `Cannot re-flow: not all ${result.totalAutoTables} auto tables fit with the current object positions. No tables were deleted.`,
+          reflowNotice: result.beforeConflicts > 0
+            ? "Re-flow could not reduce the conflicts. The layout is unchanged."
+            : "No better arrangement was found. The layout is unchanged.",
         };
       }
       return {
@@ -519,9 +521,9 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
         future: [],
         venue: result.nextVenue,
         venueGrowOffer: false,
-        reflowNotice: `Re-flowed ${result.movedCount} auto tables: ${result.beforeConflicts} conflicting -> ${result.afterConflicts} conflicting${
-          result.orphanIds.length > 0 ? ` (${result.orphanIds.length} isolated)` : ""
-        }.`,
+        reflowNotice: result.afterConflicts > 0
+          ? `Moved ${result.movedCount} auto tables. ${result.afterConflicts} of ${result.beforeConflicts} conflicts remain.`
+          : `Moved ${result.movedCount} auto tables. No auto-table conflicts remain.`,
       };
     }),
 

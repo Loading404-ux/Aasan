@@ -2,7 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_CLEARANCES,
+  aislesToPathObjects,
+  generateMainAisles,
+  detectAutoTableConflicts,
   detectOutOfBounds,
+  findConflictingPaths,
   generateTableLayout,
   isPointInAnyAisle,
   isPointInObjectClearance,
@@ -11,6 +15,8 @@ import {
 import {
   applyWallAnchor,
   autoAnchorLegacyWallObjects,
+  detectOverlaps,
+  tableIntersectsManualPath,
   getRoundTableRadius,
 } from "../venue-utils";
 import type { VenueData, VenueObject } from "../../types/venue";
@@ -505,4 +511,100 @@ test("Routed aisles: axis-aligned segments, zero diagonals, deterministic, resiz
       `[AISLE BUDGET ${rw}x${rd}m] withAisles=${res.tablesWithAisles}, withoutAisles=${res.tablesWithoutAisles} (${ratio}%), aisleArea=${res.aisleAreaShare}%, aisles=${res.aisles.length}`
     );
   }
+});
+
+test("Re-flow clears a movable path conflict without changing route or table identity", () => {
+  const manualPath: VenueObject = { id: "PT1", type: "path", x: 10, y: 8, w: 10, d: 2, rotation: 0 };
+  const route: VenueObject = {
+    id: "PT_auto", type: "path", kind: "aisle", auto: true,
+    x: 1, y: 10, w: 2, rotation: 0, points: [{ x: 1, y: 0 }, { x: 1, y: 20 }],
+  };
+  const manual: VenueObject = { id: "T1", type: "table", x: 14, y: 15, rotation: 0, r: 1, seats: 4 };
+  const pinned: VenueObject = {
+    id: "T2", type: "table", source: "auto", pinned: true, x: 20, y: 15, rotation: 0, r: 1.2, seats: 8,
+  };
+  const moving: VenueObject = {
+    id: "T9", type: "table", source: "auto", shape: "round", x: 10, y: 8, rotation: 0, r: 1.2, seats: 8,
+    wheelchairSpots: 1, label: "Family", warmthOverride: "warm",
+  };
+  const venue: VenueData = { width: 25, depth: 20, objects: [manualPath, route, manual, pinned, moving] };
+  const beforeIds = detectAutoTableConflicts(venue);
+  assert.deepEqual([...beforeIds], ["T9"]);
+  assert.deepEqual(findConflictingPaths(venue, beforeIds, DEFAULT_CLEARANCES), [manualPath]);
+  const result = reflowAutoTables(venue);
+  assert.equal(result.beforeConflicts, 1);
+  assert.equal(result.afterConflicts, 0);
+  assert.equal(result.movedCount, 1);
+  assert.deepEqual(result.nextVenue.objects.slice(0, -1), venue.objects.slice(0, -1));
+  const changed = result.nextVenue.objects.at(-1)!;
+  assert.deepEqual({ ...changed, x: moving.x, y: moving.y }, moving);
+  assert.deepEqual(reflowAutoTables(venue), result);
+});
+
+test("Re-flow with no room does not delete tables, move paths, or return a new venue", () => {
+  const venue: VenueData = { width: 11, depth: 11, objects: [
+    { id: "PT1", type: "path", x: 5.5, y: 5.5, w: 11, d: 11, rotation: 0 },
+    { id: "T9", type: "table", source: "auto", shape: "round", x: 5, y: 5, rotation: 0, r: 1.2, seats: 8 },
+  ] };
+  const result = reflowAutoTables(venue);
+  assert.equal(result.beforeConflicts, 1);
+  assert.equal(result.afterConflicts, 1);
+  assert.equal(result.movedCount, 0);
+  assert.strictEqual(result.nextVenue, venue);
+});
+
+test("Re-flow leaves a conflicting pinned table and its path untouched", () => {
+  const venue: VenueData = { width: 18, depth: 18, objects: [
+    { id: "PT1", type: "path", x: 8, y: 8, w: 8, d: 2, rotation: 0 },
+    { id: "T9", type: "table", source: "auto", pinned: true, x: 8, y: 8, rotation: 0, r: 1.2, seats: 8 },
+    { id: "T10", type: "table", source: "auto", x: 14, y: 14, rotation: 0, r: 1.2, seats: 8 },
+  ] };
+  const result = reflowAutoTables(venue);
+  assert.equal(result.beforeConflicts, 1);
+  assert.equal(result.afterConflicts, 1);
+  assert.equal(result.movedCount, 0);
+  assert.strictEqual(result.nextVenue, venue);
+});
+
+test("A diagonal manual path does not collide with tables in its empty AABB corners", () => {
+  const path: VenueObject = { id: "PT1", type: "path", x: 10, y: 10, w: 10, d: 0.6, rotation: 45 };
+  const corner: VenueObject = { id: "T1", type: "table", source: "auto", x: 7, y: 13, r: 0.8, seats: 4, rotation: 0 };
+  const onPath = { ...corner, id: "T2", x: 10, y: 10 };
+  const venue: VenueData = { width: 22, depth: 22, objects: [path, corner, onPath] };
+
+  assert.deepEqual([...detectOverlaps(venue.objects)], ["PT1", "T2"]);
+  assert.deepEqual([...detectAutoTableConflicts(venue)], ["T2"]);
+  assert.deepEqual(findConflictingPaths(venue, new Set(["T1"]), DEFAULT_CLEARANCES), []);
+});
+
+test("Rotated rectangular table chair clearance follows its local depth", () => {
+  const table: VenueObject = {
+    id: "T1", type: "table", source: "auto", shape: "rect", x: 8, y: 8, w: 4, d: 1, seats: 8, rotation: 90,
+  };
+  const beside: VenueObject = { id: "PT1", type: "path", x: 9, y: 8, w: 0.2, d: 2, rotation: 0 };
+  const beyondEnd: VenueObject = { id: "PT2", type: "path", x: 8, y: 10.35, w: 2, d: 0.2, rotation: 0 };
+  const venue: VenueData = { width: 22, depth: 22, objects: [table, beside, beyondEnd] };
+  assert.equal(tableIntersectsManualPath(table, beside), false);
+  assert.equal(tableIntersectsManualPath(table, beside, DEFAULT_CLEARANCES.chairDepth), true);
+  assert.equal(tableIntersectsManualPath(table, beyondEnd, DEFAULT_CLEARANCES.chairDepth), false);
+  const tableIds = detectAutoTableConflicts(venue);
+  assert.deepEqual([...tableIds], ["T1"]);
+  assert.deepEqual(findConflictingPaths(venue, tableIds, DEFAULT_CLEARANCES), [beside]);
+});
+
+test("A venue with Auto aisles off does not report hypothetical routed conflicts", () => {
+  const venue: VenueData = { width: 35, depth: 22, objects: [
+    { id: "G1", type: "gate", x: 0, y: 8, w: 3, d: 0.5, rotation: 270, facing: 270 },
+    { id: "S1", type: "stage", x: 26, y: 5, w: 6, d: 2, rotation: 0, facing: 0 },
+    { id: "T1", type: "table", source: "auto", x: 6, y: 7, r: 0.8, seats: 4, rotation: 0 },
+  ] };
+  const paths = aislesToPathObjects(generateMainAisles(venue));
+  assert.ok(paths.length > 0);
+  assert.deepEqual([...detectAutoTableConflicts(venue)], []);
+  const reflowed = reflowAutoTables(venue);
+  assert.equal(reflowed.beforeConflicts, 0);
+  assert.deepEqual(reflowed.nextVenue.objects.filter((obj) => obj.type === "path"), []);
+  const withPaths = { ...venue, objects: [...venue.objects, ...paths] };
+  assert.deepEqual([...detectAutoTableConflicts(withPaths)], ["T1"]);
+  assert.deepEqual(findConflictingPaths(withPaths, new Set(["T1"]), DEFAULT_CLEARANCES), paths);
 });
