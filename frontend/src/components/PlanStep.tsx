@@ -1,5 +1,8 @@
 "use client";
 
+import { childSpacingForSolve } from "@/engine/children-spacing";
+import { createAvoidTargetResolver, InvalidAvoidTargetError, requireAvoidTargetForSolver } from "@/lib/avoid-pair-modes";
+
 import React, { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
@@ -32,6 +35,7 @@ import { SlidingPill } from "@/components/SlidingPill";
 import { Textarea } from "@/components/ui/textarea";
 import { clampToVenue, detectOverlaps, getRoundTableRadius } from "@/lib/venue-utils";
 import { useEventStore } from "@/store/useEventStore";
+import { planVenueForSolver } from "@/lib/dj-layout";
 import { explainPlacementFromTemplate } from "@/lib/explain-templates";
 import type { WarmthOverride } from "@/types/venue";
 import type {
@@ -62,6 +66,7 @@ const VenueScene = dynamic(() => import("@/components/three/VenueScene"), {
 type ColorMode = "role" | "side" | "friend_group" | "warmth" | "diet";
 
 function guestsToEngine(rows: GuestRow[]): EngineGuest[] {
+  const resolveAvoidTarget = createAvoidTargetResolver(rows);
   return rows.map((r, idx) => ({
     id: `g_${r.line}_${idx}`,
     householdId: r.household_id,
@@ -73,7 +78,7 @@ function guestsToEngine(rows: GuestRow[]): EngineGuest[] {
     friendGroup: r.friend_group || "",
     needs: r.needs && r.needs !== "none" ? [r.needs] : [],
     diet: (r.diet || "veg") as DietType,
-    avoidWith: r.avoid_with ? [r.avoid_with] : [],
+    avoidWith: requireAvoidTargetForSolver(r, resolveAvoidTarget(r)),
     avoidLevel: (r.avoid_level || "") as EngineGuest["avoidLevel"],
     rsvpAt: r.rsvp_at || "",
     tags: r.friend_group ? [r.friend_group] : [],
@@ -164,7 +169,9 @@ export function PlanStep() {
         reasonCode: "FRIEND_GROUP_ZONE",
       }));
 
+    const childSpacing = childSpacingForSolve(rules.childSpacing);
     return {
+      ...(childSpacing ? { childSpacing } : {}),
       hard: { capacity: true, avoidPair: true, wheelchair: true, lockedPin: true },
       soft,
       tagRules,
@@ -195,7 +202,7 @@ export function PlanStep() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          venue,
+          venue: planVenueForSolver(venue),
           guests: guestsToEngine(guests),
           rulePack: buildRulePack(),
           timeBudgetMs: 8000,
@@ -220,9 +227,10 @@ export function PlanStep() {
       });
       setActiveTab("summary");
       toast.success(`Plan solved in ${data.plan.solveTimeMs} ms with 0 violations`);
-    } catch {
-      setErrorMessage("Failed to call /api/solve.");
-      toast.error("Failed to call /api/solve.");
+    } catch (error) {
+      const message = error instanceof InvalidAvoidTargetError ? error.message : "Failed to call /api/solve.";
+      setErrorMessage(message);
+      toast.error(message);
     } finally {
       setSolving(false);
     }
@@ -322,7 +330,7 @@ export function PlanStep() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          venue,
+          venue: planVenueForSolver(venue),
           guests: guestsToEngine(nextGuests),
           currentPlan: latestPlan,
           rulePack: buildRulePack(),
@@ -350,8 +358,8 @@ export function PlanStep() {
       });
       setReplanText("");
       toast.success(`Replanned (${data.householdsMoved ?? 0} households moved)`);
-    } catch {
-      setErrorMessage("Failed to run replan.");
+    } catch (error) {
+      setErrorMessage(error instanceof InvalidAvoidTargetError ? error.message : "Failed to run replan.");
     } finally {
       setReplanning(false);
     }

@@ -6,6 +6,7 @@ import type {
   RulePack,
   SolvePlan,
 } from "./models.ts";
+import { childSpacingTargetLabel, violatesChildSpacing } from "./children-spacing.ts";
 import { mergeRulePack, precomputeVenueFeatures } from "./rules.ts";
 
 export interface VerifyResult {
@@ -22,7 +23,7 @@ export function verifyPlan(params: {
 }): VerifyResult {
   const { venue, plan, avoidPairs = [], pins = [] } = params;
   const rules = mergeRulePack(params.rulePack);
-  const features = precomputeVenueFeatures(venue);
+  const features = precomputeVenueFeatures(venue, rules.childSpacing);
   const violations: HardViolation[] = [];
 
   const groupMap = new Map(plan.groups.map((g) => [g.groupId, g]));
@@ -43,6 +44,15 @@ export function verifyPlan(params: {
         tableId,
       });
       continue;
+    }
+
+    if (g.hasChild && rules.childSpacing && violatesChildSpacing(rules.childSpacing, feat)) {
+      violations.push({
+        rule: "child_spacing",
+        message: `Children in group ${g.groupId} need at least ${rules.childSpacing.minMeters} m from ${childSpacingTargetLabel(rules.childSpacing.target)}; ${tableId} has ${feat.childSpacingClearanceM?.toFixed(2)} m.`,
+        groupId: g.groupId,
+        tableId,
+      });
     }
 
     tableOccupancy.set(tableId, (tableOccupancy.get(tableId) ?? 0) + g.members.length);

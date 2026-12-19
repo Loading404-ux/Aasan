@@ -2124,11 +2124,11 @@ function squareWeddingChair() {
 function aasanNativeDiningFlowerScope(setting,search){
     const q=new URLSearchParams(search);
     if(q.get("reference-venue")!=="1"||q.get("native-dining-ivory-flowers")!=="1")return false;
-    return setting==="lawn"?"garden":setting==="hall"?"hall":"outside";
+    return setting==="lawn"?"garden":setting==="hall"?"hall":setting==="open"?"open":"outside";
 }
 
 function aasanNativeDiningFlowerFit(scope,o,round,rr,w,d,heatColor){
-    if((scope!=="garden"&&scope!=="hall")||o.type!=="table"||o.shape==="seat"||!(o.seats??4)||heatColor)return false;
+    if((scope!=="garden"&&scope!=="hall"&&scope!=="open")||o.type!=="table"||o.shape==="seat"||!(o.seats??4)||heatColor)return false;
     // The exact accepted bouquet covers under .38m. On square tables guard the
     // inner table zone beyond the modeled linen/plates/glass layback. Small custom
     // cocktail/service pieces stay on their existing models.
@@ -5087,10 +5087,12 @@ function hallDayBay(width, depth, entryZ) {
     return { z, source, inside };
 }
 
-function HallBaySun({ venue, entryZ }) {
+const AASAN_BLUE_MIDDAY_SUN = "#fffaf2", AASAN_BLUE_MIDDAY_SKY_FILL = "#eaf2fa";
+
+function HallBaySun({ venue, entryZ, sharedMidday=false }) {
     const { source, inside } = (0,react.useMemo)(() => hallDayBay(venue.width, venue.depth, entryZ), [venue.width, venue.depth, entryZ]);
     const target = (0,react.useMemo)(() => { const o = new Object3D(); o.position.set(...inside); return o; }, [inside]);
-    return (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [(0,jsx_runtime.jsx)("primitive", { object: target }), (0,jsx_runtime.jsx)("spotLight", { position: source, target: target, color: "#ffe8c7", intensity: 295, distance: 25, decay: 2, angle: .203, penumbra: .67, castShadow: true, "shadow-mapSize-width": 1024, "shadow-mapSize-height": 1024, "shadow-camera-near": .3, "shadow-camera-far": 19, "shadow-normalBias": .014, "shadow-bias": -.00014, "shadow-radius": 3 }), (0,jsx_runtime.jsx)("pointLight", { position: [inside[0] * .63, 1.12, inside[2]], intensity: 4.5, color: "#fff0dc", distance: 5.1, decay: 2 })] });
+    return (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [(0,jsx_runtime.jsx)("primitive", { object: target }), (0,jsx_runtime.jsx)("spotLight", { position: source, target: target, color: sharedMidday ? AASAN_BLUE_MIDDAY_SUN : "#ffe8c7", intensity: 295, distance: 25, decay: 2, angle: .203, penumbra: .67, castShadow: true, "shadow-mapSize-width": 1024, "shadow-mapSize-height": 1024, "shadow-camera-near": .3, "shadow-camera-far": 19, "shadow-normalBias": .014, "shadow-bias": -.00014, "shadow-radius": 3 }), (0,jsx_runtime.jsx)("pointLight", { position: [inside[0] * .63, 1.12, inside[2]], intensity: 4.5, color: sharedMidday ? AASAN_BLUE_MIDDAY_SKY_FILL : "#fff0dc", distance: 5.1, decay: 2 })] });
 }
 
 function hallCeilingFoldGeometry(width,depth,ceilingRise=0) {
@@ -5752,7 +5754,7 @@ function HallSuspendedCouture({venue,occupied,ceilingRise=0}) {
             (0,jsx_runtime.jsx)("meshStandardMaterial",{vertexColors:true,side:2,roughness:part===0?.92:part===1?.80:.74,metalness:part===0?0:.045,emissive:"#000000",emissiveIntensity:0})},part):null)});
 }
 
-function Hall({ venue, eye, top, reference, night, garment=false }) {
+function Hall({ venue, eye, top, reference, night, garment=false, sharedMidday=false }) {
     const w = venue.width, d = venue.depth, crest = 5.85, gilded = reference === "gilded-ceremony";
     const ceilingRise=aasanRaisedHallCeiling(reference,typeof window==="undefined"?"":aasanOwnerFeatureSearch());
     const graphicProfile=garment&&hallGraphicsNativeActive(reference,night,eye,top,typeof window==="undefined"?"":aasanOwnerFeatureSearch());
@@ -5766,7 +5768,7 @@ function Hall({ venue, eye, top, reference, night, garment=false }) {
     const gateway = gate ? distances.indexOf(Math.min(...distances)) : -1;
     const hallDay = gilded && !night;
     const realismHallDay=hallDay&&eye&&!top&&hallRealismRequested09w();
-    const stage = venue.objects.find(o => o.type === "stage");
+    const stage = venue.objects.find(o => o.type === "stage" && !o.djFloorId);
     useFrame(({ camera }) => {
         for (let i = 0; i < refs.current.length; i++) {
             const group = refs.current[i];
@@ -5777,7 +5779,7 @@ function Hall({ venue, eye, top, reference, night, garment=false }) {
             setPanelVisibility(group, eye || (!top && (side ? axis >= 0 : axis < 0)));
         }
     });
-    return (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [hallDay && eye && !top && gateway !== 1 && (0,jsx_runtime.jsx)(HallBaySun, { venue: venue, entryZ: gate?.y ?? d * .76 }), walls.map(({ h, loc }, i) => {
+    return (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [hallDay && eye && !top && gateway !== 1 && (0,jsx_runtime.jsx)(HallBaySun, { venue: venue, entryZ: gate?.y ?? d * .76, ...(sharedMidday?{sharedMidday:true}:{}) }), walls.map(({ h, loc }, i) => {
                 const span = (h ? w : d) + 2.28;
                 const pos = (a, y, z) => h ? [a, y, z] : [z, y, a];
                 const size = (a, y, z) => h ? [a, y, z] : [z, y, a];
@@ -7038,7 +7040,7 @@ const aasanBlueLateMorningSkyV9=(()=>{
 
 function sunlight(venue) {
     const gate = venue.objects.find(o => o.type === "gate");
-    const stage = venue.objects.find(o => o.type === "stage");
+    const stage = venue.objects.find(o => o.type === "stage" && !o.djFloorId);
     const dx = (stage?.x ?? venue.width / 2) - (gate?.x ?? venue.width / 2);
     const dz = (stage?.y ?? 0) - (gate?.y ?? venue.depth);
     const len = Math.hypot(dx, dz);
@@ -7083,7 +7085,7 @@ function GardenEnvelope({ venue }) {
         })) });
 }
 
-function KeySun({ venue, night, outdoor, morning=false, neutralMorning=false,clearMorning=false,brighterMorning=false,lateMorning=false }) {
+function KeySun({ venue, night, outdoor, morning=false, neutralMorning=false,clearMorning=false,brighterMorning=false,lateMorning=false,keepWindowSunDirection=false }) {
     const w = venue.width, d = venue.depth;
     const center = (0,react.useMemo)(() => {
         const target = new Object3D();
@@ -7091,9 +7093,9 @@ function KeySun({ venue, night, outdoor, morning=false, neutralMorning=false,cle
         return target;
     }, [w, d]);
     const range = Math.max(w, d) * .67 + 10, step = Math.max(w, d) * .86 + 4;
-    const sun = clearMorning ? aasanEarlyMorningSun(venue,brighterMorning,lateMorning) : morning ? openMorningSun(venue) : outdoor ? sunlight(venue) : [-1, .40, .22];
+    const sun = keepWindowSunDirection ? [-1, .40, .22] : clearMorning ? aasanEarlyMorningSun(venue,brighterMorning,lateMorning) : morning ? openMorningSun(venue) : outdoor ? sunlight(venue) : [-1, .40, .22];
     const light = night ? [w / 2 - step * .56, 18, d / 2 - step * .82] : [w / 2 + sun[0] * step, sun[1] * step, d / 2 + sun[2] * step];
-    return (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [(0,jsx_runtime.jsx)("primitive", { object: center }), (0,jsx_runtime.jsx)("directionalLight", { target: center, position: light, color: night ? "#c2d5f1" : clearMorning ? (lateMorning?"#fffaf2":brighterMorning?"#fff9f1":"#fff7ec") : neutralMorning ? "#fff8f0" : morning ? "#fff6e9" : "#ffe4b0", intensity: night ? .69 : clearMorning ? (lateMorning?1.80:brighterMorning?2.42:1.94) : morning ? 2.22 : outdoor ? 2.55 : 2.65, castShadow: !night, "shadow-mapSize-width": 1536, "shadow-mapSize-height": 1536, "shadow-camera-left": -range, "shadow-camera-right": range, "shadow-camera-top": range, "shadow-camera-bottom": -range, "shadow-camera-near": .4, "shadow-camera-far": Math.max(96, range * 3.4), "shadow-normalBias": .028, "shadow-bias": -.00017, "shadow-radius": clearMorning ? (lateMorning?2.45:brighterMorning?2.65:2.35) : 2 })] });
+    return (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [(0,jsx_runtime.jsx)("primitive", { object: center }), (0,jsx_runtime.jsx)("directionalLight", { target: center, position: light, color: night ? "#c2d5f1" : clearMorning ? (lateMorning?AASAN_BLUE_MIDDAY_SUN:brighterMorning?"#fff9f1":"#fff7ec") : neutralMorning ? "#fff8f0" : morning ? "#fff6e9" : "#ffe4b0", intensity: night ? .69 : clearMorning ? (lateMorning?1.80:brighterMorning?2.42:1.94) : morning ? 2.22 : outdoor ? 2.55 : 2.65, castShadow: !night, "shadow-mapSize-width": 1536, "shadow-mapSize-height": 1536, "shadow-camera-left": -range, "shadow-camera-right": range, "shadow-camera-top": range, "shadow-camera-bottom": -range, "shadow-camera-near": .4, "shadow-camera-far": Math.max(96, range * 3.4), "shadow-normalBias": .028, "shadow-bias": -.00017, "shadow-radius": clearMorning ? (lateMorning?2.45:brighterMorning?2.65:2.35) : 2 })] });
 }
 
 function NightCeremonyWash({ venue, stage }) {
@@ -7142,18 +7144,24 @@ function RestoredOpenNightWash({venue,stage}){
 function Surroundings({ venue, theme, setting, surface, eye, top, reference, lighting, gardenDay = false, litAisle = false, garment=false,gardenStageOptics=null }) {
     const outdoor = setting !== "hall", night = lighting === "night", gilded = reference === "gilded-ceremony", evening = reference === "evening-lawn";
     const search=typeof window==="undefined"?"":aasanOwnerFeatureSearch();
-    const clearMorning=aasanClearMorningRequested(setting,lighting,reference,theme,search);
-    const brighterMorning=clearMorning&&new URLSearchParams(search).get("outdoor-soft-bright-morning-v8")==="1";
-    const lateMorning=clearMorning&&(setting==="open"||theme?.label==="Royal Marigold")&&new URLSearchParams(search).get("outdoor-clear-late-morning-v9")==="1";
+    const opts=new URLSearchParams(search);
+    // Reuse the approved Open Day optics across Lawn and Hall, not the outdoor envelope.
+    const sharedMidday=(setting==="lawn"||setting==="hall")&&opts.get("outdoor-clear-late-morning-v9")==="1"&&
+        aasanClearMorningRequested("open",lighting,reference,theme,search);
+    const clearMorning=sharedMidday||aasanClearMorningRequested(setting,lighting,reference,theme,search);
+    const brighterMorning=clearMorning&&opts.get("outdoor-soft-bright-morning-v8")==="1";
+    const lateMorning=clearMorning&&(sharedMidday||setting==="open"||theme?.label==="Royal Marigold")&&opts.get("outdoor-clear-late-morning-v9")==="1";
+    // Existing Hall geometry occludes the distant sky. Do not replace its overview backdrop.
+    const skyOutdoor=outdoor||(sharedMidday&&eye&&!top);
     const gardenCanopy=setting==="lawn"&&aasanCanopyMoonRequested(night,search);
     const clearGardenNight=setting==="lawn"&&night&&reference==="evening-lawn"&&theme?.label!=="Floral Decor"&&new URLSearchParams(search).get("reference-venue")==="1"&&new URLSearchParams(search).get("garden-clear-night-sky-v5")==="1";
     const morning=openMorningDayEnabled(setting,lighting,typeof window==="undefined"?"":aasanOwnerFeatureSearch());
     const neutralMorning=morning&&new URLSearchParams(aasanOwnerFeatureSearch()).get("open-morning-neutral-v2")==="1";
     const wide = Math.max(venue.width, venue.depth);
-    const sky = outdoor ? (night ? "#283347" : clearMorning ? (lateMorning?"#abcce9":"#c2d5df") : neutralMorning ? "#b4c8d1" : morning ? "#afc6d7" : "#a4b7c4") : (gilded ? (night ? "#303544" : "#a6afb4") : (night ? "#474049" : "#776b61"));
-    const stage = venue.objects.find(o => o.type === "stage");
+    const sky = skyOutdoor ? (night ? "#283347" : clearMorning ? (lateMorning?"#abcce9":"#c2d5df") : neutralMorning ? "#b4c8d1" : morning ? "#afc6d7" : "#a4b7c4") : (gilded ? (night ? "#303544" : "#a6afb4") : (night ? "#474049" : "#776b61"));
+    const stage = venue.objects.find(o => o.type === "stage" && !o.djFloorId);
     const sharedFence=aasanSharedOutdoorPerimeter(venue,setting,search);
-    return (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [(0,jsx_runtime.jsx)("color", { attach: "background", args: [sky] }), (0,jsx_runtime.jsx)(SkyGradient, { venue, night, outdoor, restoredOpen: setting === "open", ...(clearGardenNight?{clearGardenNight:true}:{}), ...(lateMorning?{lateMorning:true}:{}), ...(brighterMorning?{brighterMorning:true}:{}), ...(clearMorning?{clearMorning:true}:{}), ...(morning?{morning:true,...(neutralMorning?{neutralMorning:true}:{})}:{}) }), outdoor && (0,jsx_runtime.jsx)("fog", { attach: "fog", args: [sky, wide * (night ? .72 : clearMorning ? 1.19 : .96), wide * (night ? 1.8 : clearMorning ? 2.45 : 2.1) + 45] }), (0,jsx_runtime.jsx)("hemisphereLight", { args: [clearMorning?(lateMorning?"#eaf2fa":brighterMorning?"#edf5fd":"#e9f3ff"):neutralMorning?"#f2f5f7":morning?"#edf5ff":"#fff1df", outdoor ? (clearMorning?"#657759":"#63735a") : "#816858", night ? .73 : clearMorning ? (lateMorning?1.12:brighterMorning?1.16:1.10) : morning ? 1.02 : outdoor ? .91 : gilded ? .58 : 1.04] }), (0,jsx_runtime.jsx)(KeySun, { venue, night, outdoor, ...(lateMorning?{lateMorning:true}:{}), ...(brighterMorning?{brighterMorning:true}:{}), ...(clearMorning?{clearMorning:true}:{}), ...(morning?{morning:true,...(neutralMorning?{neutralMorning:true}:{})}:{}) }), (0,jsx_runtime.jsx)("directionalLight", { position: [venue.width, 9, venue.depth], intensity: night ? .29 : .25, color: "#d8e2ed" }), (0,jsx_runtime.jsx)(Floor, { width: venue.width, depth: venue.depth, outdoor, theme, surface, reference, night, openMoon: setting === "open" && night && openClearMoonRequested(), ...(surface==="grass"&&wholeVenueOpenSurfaces(setting,typeof window==="undefined"?"":aasanOwnerFeatureSearch())?{fittedOpenGrass:true}:{}), openOccupiedPlan: setting === "open" && night && openOccupiedMoonRequested() ? openMoonReceiverPlan(venue) : undefined }), (0,jsx_runtime.jsx)(Shadows, { venue: venue }), setting === "hall" ? (0,jsx_runtime.jsx)(Hall, { venue, eye, top, reference, night, ...(garment?{garment:true}:{}) }) : setting === "lawn" ? (0,jsx_runtime.jsx)(Garden, { width: venue.width, depth: venue.depth, gardenAxis:gardenDay ? stage?.x:undefined, night, landscape: typeof window!=="undefined"&&new URLSearchParams(aasanOwnerFeatureSearch()).get("reference-venue")==="1" }) : (0,jsx_runtime.jsx)(OpenGround, { width: venue.width, depth: venue.depth, night }), setting !== "open" && (outdoor || gilded) && (0,jsx_runtime.jsx)(Backdrop, { venue, night, building: evening, gardenAxis:gardenDay&&setting==="lawn"?stage?.x:undefined,...(gardenCanopy?{canopy:true}:{}) }), !outdoor && gilded && (0,jsx_runtime.jsx)(GardenEnvelope, { venue: venue }), gardenDay && setting !== "open" && (0,jsx_runtime.jsx)(GardenEnvelope, { venue: venue }), outdoor && setting !== "open" && (0,jsx_runtime.jsx)(OutdoorDepth, { venue, night,...(gardenCanopy?{canopy:true}:{}) }), outdoor && surface === "grass" && (0,jsx_runtime.jsx)(OutdoorAisleVerge, { venue: venue }), outdoor && (0,jsx_runtime.jsx)(WeddingPerimeter, { venue, night, restoredOpen: setting === "open", gardenAxis:gardenDay&&setting==="lawn"?stage?.x:undefined,...(sharedFence?{shared:true}:aasanGardenContinuousFenceRequested(setting,surface,reference,theme,search)?{gardenRailDressing:true}:{}) }), gardenDay&&setting==="lawn"&&stage&&(0,jsx_runtime.jsx)(RecoveryGardenLayers,{axis:stage.x}), outdoor && evening && night && !litAisle && !top && (0,jsx_runtime.jsx)(BulbStrings, { w: venue.width, d: venue.depth, night: night }), !outdoor && [.20, .50, .80].map((f, i) => gilded && night && hallRealismRequested09w() ? (0,jsx_runtime.jsx)(HallNightCutoffPractical,{x:venue.width*f,z:venue.depth*(i===1?.33:.66),showFixture:eye},i) : (0,jsx_runtime.jsx)("pointLight", { position: [venue.width * f, 4.61, venue.depth * (i === 1 ? .33 : .66)], color: "#ffd5a4", intensity: night ? 34 : gilded ? 5 : 14, distance: 15, decay: 2 }, i)), !outdoor && night && gilded && stage && (0,jsx_runtime.jsx)(NightCeremonyWash, { venue: venue, stage: stage }), setting === "open" && night && stage && (0,jsx_runtime.jsx)(RestoredOpenNightWash,{venue,stage}), gardenStageOptics?(0,jsx_runtime.jsx)(GardenS1FixtureOptics,{plans:gardenStageOptics},"garden-scoped-native-stage-optics"):outdoor && evening && night && stage && (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [(0,jsx_runtime.jsx)("pointLight", { position: [stage.x, 2.48, stage.y + 1.75], color: "#f0b889", intensity: 19, distance: 9, decay: 2 }), (0,jsx_runtime.jsx)("pointLight", { position: [stage.x, 1.31, stage.y - 1.1], color: "#86b4b7", intensity: 8, distance: 5, decay: 2 }), [.26, .69].map((p, i) => (0,jsx_runtime.jsx)("pointLight", { position: [venue.width * p, 4.3, venue.depth * (i ? .45 : .24)], color: "#ffc888", intensity: 14, distance: 13, decay: 2 }, p))] })] });
+    return (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [(0,jsx_runtime.jsx)("color", { attach: "background", args: [sky] }), (0,jsx_runtime.jsx)(SkyGradient, { venue, night, outdoor: skyOutdoor, restoredOpen: setting === "open", ...(clearGardenNight?{clearGardenNight:true}:{}), ...(lateMorning&&skyOutdoor?{lateMorning:true}:{}), ...(brighterMorning&&skyOutdoor?{brighterMorning:true}:{}), ...(clearMorning&&skyOutdoor?{clearMorning:true}:{}), ...(morning?{morning:true,...(neutralMorning?{neutralMorning:true}:{})}:{}) }), outdoor && (0,jsx_runtime.jsx)("fog", { attach: "fog", args: [sky, wide * (night ? .72 : clearMorning ? 1.19 : .96), wide * (night ? 1.8 : clearMorning ? 2.45 : 2.1) + 45] }), (0,jsx_runtime.jsx)("hemisphereLight", { args: [clearMorning?(lateMorning?AASAN_BLUE_MIDDAY_SKY_FILL:brighterMorning?"#edf5fd":"#e9f3ff"):neutralMorning?"#f2f5f7":morning?"#edf5ff":"#fff1df", outdoor ? (clearMorning?"#657759":"#63735a") : sharedMidday ? "#817c72" : "#816858", night ? .73 : clearMorning ? (lateMorning?1.12:brighterMorning?1.16:1.10) : morning ? 1.02 : outdoor ? .91 : gilded ? .58 : 1.04] }), (0,jsx_runtime.jsx)(KeySun, { venue, night, outdoor, ...(!outdoor&&sharedMidday?{keepWindowSunDirection:true}:{}), ...(lateMorning?{lateMorning:true}:{}), ...(brighterMorning?{brighterMorning:true}:{}), ...(clearMorning?{clearMorning:true}:{}), ...(morning?{morning:true,...(neutralMorning?{neutralMorning:true}:{})}:{}) }), (0,jsx_runtime.jsx)("directionalLight", { position: [venue.width, 9, venue.depth], intensity: night ? .29 : .25, color: "#d8e2ed" }), (0,jsx_runtime.jsx)(Floor, { width: venue.width, depth: venue.depth, outdoor, theme, surface, reference, night, openMoon: setting === "open" && night && openClearMoonRequested(), ...(surface==="grass"&&wholeVenueOpenSurfaces(setting,typeof window==="undefined"?"":aasanOwnerFeatureSearch())?{fittedOpenGrass:true}:{}), openOccupiedPlan: setting === "open" && night && openOccupiedMoonRequested() ? openMoonReceiverPlan(venue) : undefined }), (0,jsx_runtime.jsx)(Shadows, { venue: venue }), setting === "hall" ? (0,jsx_runtime.jsx)(Hall, { venue, eye, top, reference, night, ...(garment?{garment:true}:{}), ...(sharedMidday?{sharedMidday:true}:{}) }) : setting === "lawn" ? (0,jsx_runtime.jsx)(Garden, { width: venue.width, depth: venue.depth, gardenAxis:gardenDay ? stage?.x:undefined, night, landscape: typeof window!=="undefined"&&new URLSearchParams(aasanOwnerFeatureSearch()).get("reference-venue")==="1" }) : (0,jsx_runtime.jsx)(OpenGround, { width: venue.width, depth: venue.depth, night }), setting !== "open" && (outdoor || gilded) && (0,jsx_runtime.jsx)(Backdrop, { venue, night, building: evening, gardenAxis:gardenDay&&setting==="lawn"?stage?.x:undefined,...(gardenCanopy?{canopy:true}:{}) }), !outdoor && gilded && (0,jsx_runtime.jsx)(GardenEnvelope, { venue: venue }), gardenDay && setting !== "open" && (0,jsx_runtime.jsx)(GardenEnvelope, { venue: venue }), outdoor && setting !== "open" && (0,jsx_runtime.jsx)(OutdoorDepth, { venue, night,...(gardenCanopy?{canopy:true}:{}) }), outdoor && surface === "grass" && (0,jsx_runtime.jsx)(OutdoorAisleVerge, { venue: venue }), outdoor && (0,jsx_runtime.jsx)(WeddingPerimeter, { venue, night, restoredOpen: setting === "open", gardenAxis:gardenDay&&setting==="lawn"?stage?.x:undefined,...(sharedFence?{shared:true}:aasanGardenContinuousFenceRequested(setting,surface,reference,theme,search)?{gardenRailDressing:true}:{}) }), gardenDay&&setting==="lawn"&&stage&&(0,jsx_runtime.jsx)(RecoveryGardenLayers,{axis:stage.x}), outdoor && evening && night && !litAisle && !top && (0,jsx_runtime.jsx)(BulbStrings, { w: venue.width, d: venue.depth, night: night }), !outdoor && [.20, .50, .80].map((f, i) => gilded && night && hallRealismRequested09w() ? (0,jsx_runtime.jsx)(HallNightCutoffPractical,{x:venue.width*f,z:venue.depth*(i===1?.33:.66),showFixture:eye},i) : (0,jsx_runtime.jsx)("pointLight", { position: [venue.width * f, 4.61, venue.depth * (i === 1 ? .33 : .66)], color: "#ffd5a4", intensity: night ? 34 : gilded ? 5 : 14, distance: 15, decay: 2 }, i)), !outdoor && night && gilded && stage && (0,jsx_runtime.jsx)(NightCeremonyWash, { venue: venue, stage: stage }), setting === "open" && night && stage && (0,jsx_runtime.jsx)(RestoredOpenNightWash,{venue,stage}), gardenStageOptics?(0,jsx_runtime.jsx)(GardenS1FixtureOptics,{plans:gardenStageOptics},"garden-scoped-native-stage-optics"):outdoor && evening && night && stage && (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [(0,jsx_runtime.jsx)("pointLight", { position: [stage.x, 2.48, stage.y + 1.75], color: "#f0b889", intensity: 19, distance: 9, decay: 2 }), (0,jsx_runtime.jsx)("pointLight", { position: [stage.x, 1.31, stage.y - 1.1], color: "#86b4b7", intensity: 8, distance: 5, decay: 2 }), [.26, .69].map((p, i) => (0,jsx_runtime.jsx)("pointLight", { position: [venue.width * p, 4.3, venue.depth * (i ? .45 : .24)], color: "#ffc888", intensity: 14, distance: 13, decay: 2 }, p))] })] });
 }
 
 function referenceAisle(venue, lighting, gardenTextiles = false, showPathwayArches = true) {
@@ -8770,7 +8778,7 @@ function OverviewCamera({ width, depth, height, top }) {
 }
 
 function recoveredLoungeSlots(venue){
-    const stage=venue.objects.find(o=>o.type==="stage");if(!stage)return [];
+    const stage=venue.objects.find(o=>o.type==="stage"&&!o.djFloorId);if(!stage)return [];
     const a=(stage.rotation??0)*Math.PI/180,C=Math.cos(a),S=Math.sin(a),slots=[];
     for(const side of [-1,1]){
       const dx=side*((stage.w??6)/2+1.55),dz=(stage.d??3)/2-1.3,x=stage.x+dx*C-dz*S,y=stage.y+dx*S+dz*C,id="__recovered_garden_sofa"+side;
@@ -8872,7 +8880,7 @@ function RenderVenue({ recoveryFurniture=false, venue, themeId, stageLook, stage
             if(batches.has(key))batches.get(key).push(part);else batches.set(key,[part]);
         }
         if (!outdoorAisle && reference === "gilded-ceremony" && !top) {
-            const stage = venue.objects.find(o => o.type === "stage");
+            const stage = venue.objects.find(o => o.type === "stage" && !o.djFloorId);
             if (stage && !reception.has(stage.id)) {
                 for (const part of ceilingFlowers(stage.w ?? 8, stage.d ?? 4, eye, stageCeilingRise)) {
                     const [x, z] = worldPoint(stage, part.p[0], part.p[2]);
@@ -9013,9 +9021,11 @@ function recoveredSaffronReception09W(w       ,d       ,receptionFinish=false){
  return{parts,drapery};
 }
 
+const WalkStableSurroundings=react.memo(Surroundings);
+const WalkStableRenderVenue=react.memo(RenderVenue);
 function Scene_Scene({ recoveryFurniture=false, venue, themeId, stageLook, stageLooks, buffet, mode, walk, selected, chair, seat, heatColors, overrides, diningStyleByTable, centerpieces, pick, pickSeat, inspect, setting, surface, reference, lighting, flowerStudyFocus, showPathwayArches = true, eveningStageRole=null }) {
     const span = Math.max(venue.width, venue.depth), cx = venue.width / 2, cz = venue.depth / 2;
-    const stageObject = venue.objects.find(o => o.type === "stage");
+    const stageObject = venue.objects.find(o => o.type === "stage" && !o.djFloorId);
     const lookAt = [stageObject?.x ?? cx, 1.25, stageObject?.y ?? cz];
     let pos = [cx + span * .61, span * .74, cz + span * .70];
     let target = [cx, 0, cz];
@@ -9046,8 +9056,9 @@ function Scene_Scene({ recoveryFurniture=false, venue, themeId, stageLook, stage
     const gardenDay = exterior && lighting === "day";
     const aisle = (0,react.useMemo)(() => exterior ? referenceAisle(venue, lighting, setting === "lawn", showPathwayArches) : null, [exterior, venue, lighting, setting, showPathwayArches]);
     const aisleParts = (0,react.useMemo)(() => aisle?.parts ?? [], [aisle]);
-    return (0,jsx_runtime.jsxs)(Canvas, { shadows: true, camera: { fov: 45, near: .035, far: Math.max(span * 6, 500) }, dpr: [1, 1.55], frameloop: "demand", fallback: (0,jsx_runtime.jsx)("p", { children: "WebGL is unavailable in this browser. The 2D planner is still available." }), children: [(0,jsx_runtime.jsx)(Surroundings, { venue, theme, setting, surface, eye, top: mode === "top", reference, lighting, gardenDay, litAisle: (aisle?.litSpans ?? 0) > 0,...(gardenStageOptics?{gardenStageOptics}:{}),...(hallGarments?{garment:true}:{}) }), ...(lighting==="night" ? (aisle?.practicals ?? []).map((p,i)=>
-                (0,jsx_runtime.jsx)("pointLight", { position:p, color:"#ffd3a1", intensity:6.2, distance:2.65, decay:2, castShadow:false }, "garden-route-practical-"+i)) : []), (0,jsx_runtime.jsx)(RenderVenue, { recoveryFurniture:recoveryFurniture && setting==="lawn", restoredOpenService: setting === "open", diningRoom: setting, diningFlowerScope: aasanNativeDiningFlowerScope(setting,typeof window==="undefined"?"":aasanOwnerFeatureSearch()), ...(hallGarments?{hallGarments:true}:{}), occupiedPaver: setting === "open" && lighting==="night" && openOccupiedMoonRequested() ? openMoonReceiverPlan(venue) : undefined, lawnStageDay: gardenDay && setting === "lawn", outdoorDay: setting !== "hall" && lighting === "day", outdoorAisle: setting !== "hall", top: mode === "top", venue,eveningStageRole, themeId, stageLook, stageLooks, buffet, selected, seat, heatColors, overrides, diningStyleByTable, centerpieces, pick, pickSeat, inspect, eye, reference, gardenDay, aisleParts }), eye ? (0,jsx_runtime.jsx)(Scene_Camera, { position: pos, target: target }) :
+    const occupiedPaver = (0,react.useMemo)(()=>setting === "open" && lighting==="night" && openOccupiedMoonRequested() ? openMoonReceiverPlan(venue) : undefined,[venue,setting,lighting]);
+    return (0,jsx_runtime.jsxs)(Canvas, { shadows: true, camera: { fov: 45, near: .035, far: Math.max(span * 6, 500) }, dpr: [1, 1.55], frameloop: "demand", fallback: (0,jsx_runtime.jsx)("p", { children: "WebGL is unavailable in this browser. The 2D planner is still available." }), children: [(0,jsx_runtime.jsx)(WalkStableSurroundings, { venue, theme, setting, surface, eye, top: mode === "top", reference, lighting, gardenDay, litAisle: (aisle?.litSpans ?? 0) > 0,...(gardenStageOptics?{gardenStageOptics}:{}),...(hallGarments?{garment:true}:{}) }), ...(lighting==="night" ? (aisle?.practicals ?? []).map((p,i)=>
+                (0,jsx_runtime.jsx)("pointLight", { position:p, color:"#ffd3a1", intensity:6.2, distance:2.65, decay:2, castShadow:false }, "garden-route-practical-"+i)) : []), (0,jsx_runtime.jsx)(WalkStableRenderVenue, { recoveryFurniture:recoveryFurniture && setting==="lawn", restoredOpenService: setting === "open", diningRoom: setting, diningFlowerScope: aasanNativeDiningFlowerScope(setting,typeof window==="undefined"?"":aasanOwnerFeatureSearch()), ...(hallGarments?{hallGarments:true}:{}), occupiedPaver:occupiedPaver, lawnStageDay: gardenDay && setting === "lawn", outdoorDay: setting !== "hall" && lighting === "day", outdoorAisle: setting !== "hall", top: mode === "top", venue,eveningStageRole, themeId, stageLook, stageLooks, buffet, selected, seat, heatColors, overrides, diningStyleByTable, centerpieces, pick, pickSeat, inspect, eye, reference, gardenDay, aisleParts }), eye ? (0,jsx_runtime.jsx)(Scene_Camera, { position: pos, target: target }) :
                 (0,jsx_runtime.jsx)(OverviewCamera, { width: venue.width, depth: venue.depth, height: setting === "hall" ? 6.2 : 4.4, top: mode === "top" }, mode)] });
 }
 

@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -22,9 +23,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { computeGuestSummary } from "@/lib/guest-csv";
+import { createAvoidTargetResolver, describeAvoidTargetIssue, listAvoidPairModes, updateAvoidPairMode, type AvoidPairMode } from "@/lib/avoid-pair-modes";
 import { DEFAULT_RULE_PACK } from "@/engine/rules";
 import type { RulePack } from "@/engine/models";
-import { FriendZone, useEventStore } from "@/store/useEventStore";
+import { type ChildSpacingConfig, FriendZone, useEventStore } from "@/store/useEventStore";
 
 type RuleTabId = "elders" | "families" | "venue";
 
@@ -57,7 +59,7 @@ const HARD_RULE_META: Record<keyof RulePack["hard"], EngineRuleMeta> = {
   avoidPair: {
     storeId: "hard_avoid",
     label: "Hard avoid pairs never share a table",
-    tooltip: "Households marked hard-avoid are strictly separated.",
+    tooltip: "Hard pairs must be separated. Change an individual pair’s mode below.",
     tab: "families",
   },
 };
@@ -157,15 +159,48 @@ const ZONE_OPTIONS: { value: FriendZone; label: string }[] = [
   { value: "parking", label: "Near parking" },
 ];
 
+const CHILD_SPACING_DEFAULT: ChildSpacingConfig = {
+  enabled: false,
+  mode: "soft",
+  target: "open_side",
+  minMeters: 2,
+};
+
 export function RulesStep() {
   const venue = useEventStore((s) => s.venue);
   const guests = useEventStore((s) => s.guests);
   const rules = useEventStore((s) => s.rules);
   const updateRuleRow = useEventStore((s) => s.updateRuleRow);
   const setFriendGroupZone = useEventStore((s) => s.setFriendGroupZone);
+  const setChildSpacing = useEventStore((s) => s.setChildSpacing);
+  const currentChairDepth = useEventStore((s) => s.clearances.chairDepth);
+  const childSpacing = rules.childSpacing ?? { ...CHILD_SPACING_DEFAULT, seatPaddingM: currentChairDepth };
+  const savedChildPadding = childSpacing.seatPaddingM ?? 0.5;
+  const hasChildSpacingTarget = venue.objects.some((object) => object.type === childSpacing.target);
   const setActiveStep = useEventStore((s) => s.setActiveStep);
 
   const summary = useMemo(() => computeGuestSummary(guests), [guests]);
+  const avoidPairModes = useMemo(() => listAvoidPairModes(guests), [guests]);
+  const unresolvedAvoids = useMemo(() => {
+    const resolve = createAvoidTargetResolver(guests);
+    return guests.flatMap((row) => {
+      const outcome = resolve(row);
+      return outcome && "issue" in outcome ? [{ row, issue: outcome.issue }] : [];
+    });
+  }, [guests]);
+
+  function changeAvoidPairMode(key: string, level: AvoidPairMode) {
+    const state = useEventStore.getState();
+    const { guests: next, updatedLines } = updateAvoidPairMode(state.guests, key, level);
+    if (updatedLines.size === 0) return;
+    state.setGuests(next, state.guestErrors, state.guestWarnings.filter(
+      (warning) => warning.field !== "avoid_level" || !updatedLines.has(warning.line)
+        || !warning.message.includes("defaulted to soft")
+    ));
+    // The existing result was solved with different pair constraints.
+    if (state.latestPlan) state.setLatestPlan(null, null);
+    toast.success("Avoid-pair mode updated. Generate a new plan to apply it.");
+  }
 
   // Derive visible rules directly from engine DEFAULT_RULE_PACK (single source of truth)
   const displayRules = useMemo<DisplayRuleItem[]>(() => {
@@ -296,7 +331,13 @@ export function RulesStep() {
 
               <div className="flex items-center gap-4">
                 {isHard ? (
-                  <span className="text-[11px] text-muted-foreground">Fixed</span>
+                  row.engineId === "hard.avoidPair" ? (
+                    <a href="#avoid-pair-modes" className="text-[11px] font-medium text-peacock underline">
+                      Edit modes by pair
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground">Fixed</span>
+                  )
                 ) : (
                   <div className="flex items-center gap-3 w-40">
                     <Slider
@@ -438,11 +479,151 @@ export function RulesStep() {
             <Card className="py-0 overflow-hidden">
               {renderRuleList(displayRules.filter((r) => r.tab === "families"))}
             </Card>
+            <Card id="avoid-pair-modes" className="mt-3 py-0 overflow-hidden">
+              <CardHeader className="border-b border-border px-4 py-3">
+                <CardTitle className="text-xs font-semibold">Avoid-pair modes</CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  Hard: never share a table. Soft: prefer seats farther apart when the distance rule is enabled.
+                </p>
+              </CardHeader>
+              {unresolvedAvoids.length > 0 && (
+                <div role="alert" className="space-y-1 px-4 pt-3 text-xs text-destructive">
+                  <p>Confirm the exact household ID in Guests for these avoid targets before generating a plan:</p>
+                  <ul className="max-h-28 list-disc space-y-0.5 overflow-y-auto pl-4">
+                    {unresolvedAvoids.map(({ row, issue }, index) => (
+                      <li key={`${row.line}:${index}`}>
+                        {row.name || "Unnamed guest"} (row {row.line}): “{row.avoid_with}” {describeAvoidTargetIssue(issue)}.
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {avoidPairModes.length === 0 ? (
+                <p className="p-4 text-xs text-muted-foreground">
+                  {unresolvedAvoids.length ? "No resolved avoid pairs in the guest list." : "No avoid pairs in the guest list."}
+                </p>
+              ) : (
+                <CardContent className="divide-y divide-border px-4">
+                  {avoidPairModes.map(({ key, a, b, level }) => (
+                    <div key={key} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                      <span className="text-xs font-medium text-ink">{a} / {b}</span>
+                      <Select
+                        value={level}
+                        onValueChange={(next) => {
+                          if (next === "hard" || next === "soft") changeAvoidPairMode(key, next);
+                        }}
+                      >
+                        <SelectTrigger size="sm" className="w-40 text-xs" aria-label={`Mode for avoid pair ${a} and ${b}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {level === "mixed" && <SelectItem value="mixed" disabled>Mixed (Hard applied)</SelectItem>}
+                          <SelectItem value="hard">Hard</SelectItem>
+                          <SelectItem value="soft">Soft</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ))}
+                </CardContent>
+              )}
+            </Card>
           </TabsContent>
 
           <TabsContent value="venue" className="aasan-fade-up">
             <Card className="py-0 overflow-hidden">
               {renderRuleList(displayRules.filter((r) => r.tab === "venue"))}
+            </Card>
+            <Card className="mt-3 py-0 overflow-hidden">
+              <CardHeader className="border-b border-border px-4 py-3">
+                <div className="flex items-center justify-between gap-4">
+                  <CardTitle id="child-spacing-label" className="text-xs font-semibold">Children away from openings</CardTitle>
+                  <Switch
+                    aria-labelledby="child-spacing-label"
+                    checked={childSpacing.enabled}
+                    onCheckedChange={(enabled) => setChildSpacing({ ...childSpacing, enabled })}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Measured from the seating footprint to the nearest selected opening.
+                </p>
+              </CardHeader>
+              <CardContent className="px-4 py-3">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <span id="child-spacing-target" className="text-xs font-medium">Opening</span>
+                    <Select
+                      value={childSpacing.target}
+                      onValueChange={(target) => {
+                        if (target === "open_side" || target === "gate") setChildSpacing({ ...childSpacing, target });
+                      }}
+                    >
+                      <SelectTrigger aria-labelledby="child-spacing-target" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="open_side">Open Side</SelectItem>
+                        <SelectItem value="gate">Entry Gate</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="child-spacing-meters" className="text-xs font-medium">Minimum distance (m)</label>
+                    <Input
+                      key={childSpacing.minMeters}
+                      id="child-spacing-meters"
+                      type="number"
+                      min={0.1}
+                      max={100}
+                      step={0.1}
+                      defaultValue={childSpacing.minMeters}
+                      onBlur={(event) => {
+                        const value = event.currentTarget.valueAsNumber;
+                        if (!Number.isFinite(value) || value < 0.1 || value > 100) {
+                          event.currentTarget.value = String(childSpacing.minMeters);
+                          return;
+                        }
+                        if (value !== childSpacing.minMeters) setChildSpacing({ ...childSpacing, minMeters: value });
+                      }}
+                      onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <span id="child-spacing-mode" className="text-xs font-medium">Mode</span>
+                    <Select
+                      value={childSpacing.mode}
+                      onValueChange={(mode) => {
+                        if (mode === "soft" || mode === "hard") setChildSpacing({ ...childSpacing, mode });
+                      }}
+                    >
+                      <SelectTrigger aria-labelledby="child-spacing-mode" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="soft">Soft · prefer the minimum</SelectItem>
+                        <SelectItem value="hard">Hard · require the minimum</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>Saved chair clearance: {savedChildPadding} m</span>
+                  {savedChildPadding !== currentChairDepth && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setChildSpacing({ ...childSpacing, seatPaddingM: currentChairDepth })}
+                    >
+                      Use current chair depth ({currentChairDepth} m)
+                    </Button>
+                  )}
+                </div>
+                {childSpacing.enabled && !hasChildSpacingTarget && (
+                  <p role="status" className="mt-2 text-xs text-muted-foreground">
+                    No matching opening in this venue. This rule does not apply until you add one.
+                  </p>
+                )}
+              </CardContent>
             </Card>
           </TabsContent>
         </Tabs>

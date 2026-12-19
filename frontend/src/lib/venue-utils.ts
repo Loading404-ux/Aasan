@@ -8,6 +8,9 @@ import {
   WallSide,
 } from "@/types/venue";
 
+import { getRoundTableRadius } from "./round-table-size";
+export { getRoundTableRadius } from "./round-table-size";
+
 export const GRID_STEP = 0.5;
 export const DEFAULT_WALL_CORNER_OFFSET = 3.0;
 export const LEGACY_WALL_SNAP_THRESHOLD = 0.5;
@@ -267,11 +270,12 @@ export const PALETTE_ITEMS: PaletteItem[] = [
   },
   {
     type: "dance_floor",
-    name: "Dance Floor",
-    description: "Sangeet / dance area. Kept clear of seating.",
+    name: "DJ + Dance Floor",
+    description: "Place the DJ booth and dance floor together. Resize the floor independently.",
     group: "Event",
-    defaultW: 6,
-    defaultD: 6,
+    defaultW: 7.4,
+    defaultD: 2.38,
+    withDjBooth: true,
   },
   {
     type: "bar",
@@ -377,13 +381,6 @@ export function snapToGrid(value: number, enabled: boolean, step = GRID_STEP): n
   return Math.round(value / step) * step;
 }
 
-/** Derive minimum round table radius (in metres) from seat count so chairs do not overlap. */
-export function getRoundTableRadius(seats: number): number {
-  const safeSeats = Math.max(1, seats);
-  const derived = Math.round(((safeSeats * 0.75) / (2 * Math.PI)) * 10) / 10;
-  return Math.max(0.9, derived);
-}
-
 export function getObjectHalfExtents(obj: VenueObject): { hx: number; hy: number } {
   if (obj.r !== undefined) {
     const r =
@@ -422,6 +419,49 @@ export function isRoutedAisle(obj: VenueObject): boolean {
   return obj.type === "path" && obj.kind === "aisle" && (obj.points?.length ?? 0) >= 2;
 }
 
+type FootprintObject = Pick<VenueObject, "x" | "y" | "w" | "d" | "r" | "seats" | "rotation">;
+
+function footprintAxes(rotation: number) {
+  const angle = (rotation * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return [{ x: cos, y: sin }, { x: -sin, y: cos }] as const;
+}
+
+/** Exact circular or oriented rectangular table versus a manual path rectangle. */
+export function tableIntersectsManualPath(
+  table: FootprintObject,
+  path: FootprintObject,
+  chairDepth = 0
+): boolean {
+  const [pu, pv] = footprintAxes(path.rotation);
+  const pathHalfW = (path.w ?? 2) / 2;
+  const pathHalfD = (path.d ?? 2) / 2;
+  const dx = table.x - path.x;
+  const dy = table.y - path.y;
+  const eps = 1e-6;
+
+  if (table.r !== undefined) {
+    const radius = Math.max(table.r, table.seats !== undefined ? getRoundTableRadius(table.seats) : 0) + chairDepth;
+    const nearestX = Math.max(0, Math.abs(dx * pu.x + dy * pu.y) - pathHalfW);
+    const nearestY = Math.max(0, Math.abs(dx * pv.x + dy * pv.y) - pathHalfD);
+    return Math.hypot(nearestX, nearestY) < radius - eps;
+  }
+
+  const [tu, tv] = footprintAxes(table.rotation);
+  const tableHalfW = (table.w ?? 2) / 2;
+  // Extend the table's local depth, then rotate. World-Y padding is wrong for 90° tables.
+  const tableHalfD = (table.d ?? 2) / 2 + chairDepth;
+  return [pu, pv, tu, tv].every((axis) => {
+    const projection = Math.abs(dx * axis.x + dy * axis.y);
+    const pathRadius = pathHalfW * Math.abs(pu.x * axis.x + pu.y * axis.y) +
+      pathHalfD * Math.abs(pv.x * axis.x + pv.y * axis.y);
+    const tableRadius = tableHalfW * Math.abs(tu.x * axis.x + tu.y * axis.y) +
+      tableHalfD * Math.abs(tv.x * axis.x + tv.y * axis.y);
+    return projection < pathRadius + tableRadius - eps;
+  });
+}
+
 export function detectOverlaps(objects: VenueObject[]): Set<string> {
   objects = objects.filter((obj) => !isRoutedAisle(obj));
   const overlapping = new Set<string>();
@@ -429,12 +469,33 @@ export function detectOverlaps(objects: VenueObject[]): Set<string> {
     for (let j = i + 1; j < objects.length; j++) {
       const a = objects[i];
       const b = objects[j];
+      const linkedFloor = a.type === "dance_floor" && b.type === "stage" && b.djFloorId === a.id ? a
+        : b.type === "dance_floor" && a.type === "stage" && a.djFloorId === b.id ? b : undefined;
+      if (linkedFloor) {
+        const booth = linkedFloor === a ? b : a;
+        const delta = ((linkedFloor.rotation - booth.rotation) % 360 + 360) % 360;
+        if (delta < 1e-6 || delta > 360 - 1e-6) {
+          const rad = (linkedFloor.rotation * Math.PI) / 180;
+          const dx = linkedFloor.x - booth.x, dy = linkedFloor.y - booth.y;
+          // Aligned rectangles that meet/separate along either shared axis
+          // don't overlap even when their world-axis broad-phase boxes do.
+          if (Math.abs(dx * Math.cos(rad) + dy * Math.sin(rad)) >= ((linkedFloor.w ?? 2) + (booth.w ?? 2)) / 2 - .01 ||
+              Math.abs(-dx * Math.sin(rad) + dy * Math.cos(rad)) >= ((linkedFloor.d ?? 2) + (booth.d ?? 2)) / 2 - .01) continue;
+        }
+      }
       // Circle vs Circle
       if (a.r !== undefined && b.r !== undefined) {
         const dx = a.x - b.x;
         const dy = a.y - b.y;
         const minDist = a.r + b.r;
         if (dx * dx + dy * dy < minDist * minDist - 0.001) {
+          overlapping.add(a.id);
+          overlapping.add(b.id);
+        }
+        continue;
+      }
+      if ((a.type === "table" && b.type === "path") || (b.type === "table" && a.type === "path")) {
+        if (a.type === "table" ? tableIntersectsManualPath(a, b) : tableIntersectsManualPath(b, a)) {
           overlapping.add(a.id);
           overlapping.add(b.id);
         }

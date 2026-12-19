@@ -64,6 +64,8 @@ export interface VenueObject {
   serves?: BuffetServes;
   /** Gate / open_side draught flag */
   draught?: boolean;
+  /** Optional parent floor ID for the fixed booth in a DJ + Dance Floor placement. */
+  djFloorId?: string;
   /** Path-specific properties for routed auto aisles */
   kind?: "aisle";
   auto?: boolean;
@@ -88,5 +90,6 @@ export interface PaletteItem {
   defaultSeats?: number;
   defaultWheelchairSpots?: number;
   defaultDraught?: boolean;
+  withDjBooth?: boolean;
   hidden?: boolean;
 }

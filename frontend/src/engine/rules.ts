@@ -1,10 +1,13 @@
 import type {
+  ChildSpacingRule,
   EngineVenue,
   EngineVenueObject,
   RulePack,
   TableFeatures,
   VenueObjectType,
 } from "./models.ts";
+
+import { childSpacingClearance, parseChildSpacing } from "./children-spacing.ts";
 
 export const DEFAULT_RULE_PACK: RulePack = {
   hard: {
@@ -32,7 +35,9 @@ export const DEFAULT_RULE_PACK: RulePack = {
 
 export function mergeRulePack(partial?: Partial<RulePack>): RulePack {
   if (!partial) return DEFAULT_RULE_PACK;
+  const childSpacing = parseChildSpacing(partial.childSpacing);
   return {
+    ...(childSpacing ? { childSpacing } : {}),
     hard: { ...DEFAULT_RULE_PACK.hard, ...(partial.hard ?? {}) },
     soft: { ...DEFAULT_RULE_PACK.soft, ...(partial.soft ?? {}) },
     tagRules: partial.tagRules ?? DEFAULT_RULE_PACK.tagRules,
@@ -176,7 +181,8 @@ function bfsReachable(
   return false;
 }
 
-export function precomputeVenueFeatures(venue: EngineVenue): Record<string, TableFeatures> {
+export function precomputeVenueFeatures(venue: EngineVenue, childSpacing?: ChildSpacingRule): Record<string, TableFeatures> {
+  const spacingTargets = childSpacing ? venue.objects.filter((o) => o.type === childSpacing.target) : [];
   const features: Record<string, TableFeatures> = {};
   const tables = venue.objects.filter((o) => o.type === "table");
   const heaters = venue.objects.filter((o) => o.type === "heater");
@@ -228,7 +234,11 @@ export function precomputeVenueFeatures(venue: EngineVenue): Record<string, Tabl
       wheelchairRouteClear = fromGate && toWashroom;
     }
 
+    const clearance = childSpacing
+      ? childSpacingClearance(t, spacingTargets, childSpacing.seatPaddingM ?? 0.5)
+      : undefined;
     features[t.id] = {
+      ...(clearance === undefined ? {} : { childSpacingClearanceM: clearance }),
       tableId: t.id,
       seats: t.seats ?? 0,
       wheelchairSpots: t.wheelchairSpots ?? 0,

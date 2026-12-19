@@ -7,6 +7,7 @@ import {
   getObjectHalfExtents,
   getRoundTableRadius,
   isRoutedAisle,
+  tableIntersectsManualPath,
 } from "@/lib/venue-utils";
 
 export type LayoutStyle = "tidy" | "compact";
@@ -564,7 +565,7 @@ export function generateMainAisles(
   preferredBands?: RoutingGridBands
 ): MainAisle[] {
   const gates = venue.objects.filter((o) => o.type === "gate");
-  const stages = venue.objects.filter((o) => o.type === "stage");
+  const stages = venue.objects.filter((o) => o.type === "stage" && !o.djFloorId);
   const buffets = venue.objects.filter((o) => o.type === "buffet");
   const washrooms = venue.objects.filter((o) => o.type === "washroom");
 
@@ -869,6 +870,39 @@ export function isPointInAnyAisle(
   return false;
 }
 
+function savedRouteToAisle(path: VenueObject, c: ClearanceConfig): MainAisle {
+  const points = path.points!;
+  return {
+    id: path.id,
+    label: path.label ?? path.id,
+    ax: points[0].x,
+    ay: points[0].y,
+    bx: points[points.length - 1].x,
+    by: points[points.length - 1].y,
+    points,
+    width: path.w ?? c.accessPathWidth,
+  };
+}
+
+/** Report only saved paths that actually intersect the affected table footprints. */
+export function findConflictingPaths(
+  venue: VenueData,
+  tableIds: ReadonlySet<string>,
+  clearances: ClearanceConfig
+): VenueObject[] {
+  const tables = venue.objects.filter((obj) => obj.type === "table" && tableIds.has(obj.id));
+  return venue.objects.filter((path) => {
+    if (path.type !== "path") return false;
+    const routed = isRoutedAisle(path) ? savedRouteToAisle(path, clearances) : null;
+    return tables.some((table) => {
+      const { hx, hy } = getTableFootprint(table, clearances.chairDepth);
+      return routed
+        ? isPointInAnyAisle(table.x, table.y, Math.max(hx, hy), [routed])
+        : tableIntersectsManualPath(table, path, clearances.chairDepth);
+    });
+  });
+}
+
 function getTableFootprint(obj: VenueObject, chairDepth: number): { hx: number; hy: number } {
   if (obj.r !== undefined) {
     const r = Math.max(obj.r, getRoundTableRadius(obj.seats ?? 4));
@@ -1001,7 +1035,7 @@ function assignTableZones(
   const autoTables = objects.filter((o) => o.type === "table" && autoIds.has(o.id));
   if (autoTables.length === 0) return objects;
 
-  const stages = objects.filter((o) => o.type === "stage");
+  const stages = objects.filter((o) => o.type === "stage" && !o.djFloorId);
   const danceFloors = objects.filter((o) => o.type === "dance_floor");
   const speakers = objects.filter((o) => o.type === "speaker");
   const buffets = objects.filter((o) => o.type === "buffet");
@@ -1075,6 +1109,8 @@ export function generateTableLayout(params: {
   autoAisles?: boolean;
   /** Internal flag to avoid recursion when computing aisle budget comparison. */
   skipBudgetCompare?: boolean;
+  /** Re-flow must honor the current path geometry, not regenerate it. */
+  preserveExistingPaths?: boolean;
 }): TableLayoutResult {
   const {
     venue,
@@ -1089,6 +1125,7 @@ export function generateTableLayout(params: {
     clearances = DEFAULT_CLEARANCES,
     autoAisles = true,
     skipBudgetCompare = false,
+    preserveExistingPaths = false,
   } = params;
 
   const isRect = tableShape === "rect";
@@ -1132,8 +1169,13 @@ export function generateTableLayout(params: {
     return { xs, ys };
   })();
 
-  const aisles = autoAisles ? generateMainAisles(venue, clearances, gridBands) : [];
-  const stage = nonTables.find((o) => o.type === "stage");
+  const aisles = preserveExistingPaths
+    ? nonTables.filter(isRoutedAisle).map((path) => savedRouteToAisle(path, clearances))
+    : autoAisles ? generateMainAisles(venue, clearances, gridBands) : [];
+  const manualPaths = preserveExistingPaths
+    ? nonTables.filter((obj) => obj.type === "path" && !isRoutedAisle(obj))
+    : [];
+  const stage = nonTables.find((o) => o.type === "stage" && !o.djFloorId);
   const stageFacing = stage ? getObjectFacing(stage) : 0;
   const stageAtBottom = stage ? stage.y > venue.depth / 2 : false;
 
@@ -1182,6 +1224,14 @@ export function generateTableLayout(params: {
       }
       if (isPointInAnyAisle(cx, cy, tableHalfMax, aisles)) {
         return false;
+      }
+      if (manualPaths.length > 0) {
+        const candidate = isRect
+          ? { x: cx, y: cy, w: rectW, d: rectD, rotation: rot }
+          : { x: cx, y: cy, r, rotation: rot };
+        if (manualPaths.some((path) => tableIntersectsManualPath(candidate, path, clearances.chairDepth))) {
+          return false;
+        }
       }
       for (let i = 0; i < placedFootprints.length; i++) {
         if (i === skipIndex) continue;
@@ -1452,25 +1502,11 @@ export function detectAutoTableConflicts(
   const conflicts = new Set<string>();
   const overlaps = detectOverlaps(venue.objects);
   const nonTables = venue.objects.filter((o) => o.type !== "table");
-  const storedAislePaths = venue.objects.filter(
-    (o) => o.type === "path" && o.kind === "aisle" && o.points && o.points.length >= 2
-  );
-  const aisles: MainAisle[] =
-    storedAislePaths.length > 0
-      ? storedAislePaths.map((p) => {
-          const pts = p.points!;
-          return {
-            id: p.id,
-            label: p.label ?? p.id,
-            ax: pts[0].x,
-            ay: pts[0].y,
-            bx: pts[pts.length - 1].x,
-            by: pts[pts.length - 1].y,
-            points: pts,
-            width: p.w ?? clearances.accessPathWidth,
-          };
-        })
-      : generateMainAisles(venue, clearances);
+  const storedAislePaths = nonTables.filter(isRoutedAisle);
+  const manualPaths = nonTables.filter((obj) => obj.type === "path" && !isRoutedAisle(obj));
+  // The Venue canvas shows persisted paths. An empty list can be the result
+  // of Apply with Auto aisles off, and must not create invisible conflicts.
+  const aisles = storedAislePaths.map((path) => savedRouteToAisle(path, clearances));
 
   for (const obj of venue.objects) {
     if (obj.type !== "table" || obj.source !== "auto") continue;
@@ -1490,7 +1526,10 @@ export function detectAutoTableConflicts(
       continue;
     }
 
-    if (isPointInAnyAisle(obj.x, obj.y, Math.max(fp.hx, fp.hy), aisles)) {
+    if (
+      isPointInAnyAisle(obj.x, obj.y, Math.max(fp.hx, fp.hy), aisles) ||
+      manualPaths.some((path) => tableIntersectsManualPath(obj, path, clearances.chairDepth))
+    ) {
       conflicts.add(obj.id);
       continue;
     }
@@ -1518,78 +1557,81 @@ export function reflowAutoTables(
   totalAutoTables: number;
   orphanIds: string[];
 } {
-  const beforeConflicts = detectAutoTableConflicts(venue, clearances).size;
-  const fixedObjects = venue.objects.filter(
-    (o) => !(o.type === "table" && o.source === "auto" && !o.pinned)
-  );
-  const autoTables = venue.objects.filter(
-    (o) => o.type === "table" && o.source === "auto" && !o.pinned
-  );
+  const beforeIds = detectAutoTableConflicts(venue, clearances);
+  const beforeConflicts = beforeIds.size;
+  const isMovableTable = (o: VenueObject) => o.type === "table" && o.source === "auto" && !o.pinned;
+  const fixedObjects = venue.objects.filter((o) => !isMovableTable(o));
+  const autoTables = venue.objects.filter(isMovableTable);
+  const totalAutoTables = autoTables.length;
+  const unchanged = {
+    nextVenue: venue,
+    beforeConflicts,
+    afterConflicts: beforeConflicts,
+    movedCount: 0,
+    totalAutoTables,
+    orphanIds: [] as string[],
+  };
 
-  if (autoTables.length === 0) {
-    return {
-      nextVenue: venue,
-      beforeConflicts,
-      afterConflicts: beforeConflicts,
-      movedCount: 0,
-      totalAutoTables: 0,
-      orphanIds: [],
-    };
-  }
+  if (totalAutoTables === 0) return unchanged;
 
   const sample = autoTables[0];
   const seatsPerTable = sample.seats ?? 10;
   const tableShape = sample.shape === "rect" ? "rect" : "round";
   const existingTableCount = fixedObjects.filter((o) => o.type === "table").length;
+  const styles: LayoutStyle[] = layoutStyle === "tidy" ? ["tidy", "compact"] : [layoutStyle];
+  let best = unchanged;
 
-  let result = generateTableLayout({
-    venue: { ...venue, objects: fixedObjects },
-    mode: "keep",
-    totalTablesNeeded: existingTableCount + autoTables.length,
-    seatsPerTable,
-    tableShape,
-    layoutStyle,
-    clearances,
-  });
-
-  if (result.placedCount < autoTables.length && layoutStyle === "tidy") {
-    result = generateTableLayout({
+  for (const style of styles) {
+    const result = generateTableLayout({
       venue: { ...venue, objects: fixedObjects },
       mode: "keep",
-      totalTablesNeeded: existingTableCount + autoTables.length,
+      totalTablesNeeded: existingTableCount + totalAutoTables,
       seatsPerTable,
       tableShape,
-      layoutStyle: "compact",
+      layoutStyle: style,
       clearances,
+      preserveExistingPaths: true,
+      skipBudgetCompare: true,
     });
-  }
+    if (result.placedCount < totalAutoTables) continue;
 
-  if (result.placedCount < autoTables.length) {
-    return {
-      nextVenue: venue,
-      beforeConflicts,
-      afterConflicts: beforeConflicts,
-      movedCount: 0,
-      totalAutoTables: autoTables.length,
-      orphanIds: [],
+    // Use generated coordinates only. In particular, table IDs stay attached to
+    // seating, capacity, wheelchair spots, custom shape, warmth and rotation.
+    const points = result.nextVenue.objects.slice(fixedObjects.length);
+    const orphanCandidates = new Set(result.orphanIds);
+    const orphanIds: string[] = [];
+    const replacements = new Map<string, VenueObject>();
+    let movedCount = 0;
+    for (const table of autoTables) {
+      let nearest = 0;
+      let nearestDistance = Infinity;
+      for (let i = 0; i < points.length; i++) {
+        const distance = (points[i].x - table.x) ** 2 + (points[i].y - table.y) ** 2;
+        if (distance < nearestDistance) {
+          nearest = i;
+          nearestDistance = distance;
+        }
+      }
+      const [point] = points.splice(nearest, 1);
+      const moved = table.x !== point.x || table.y !== point.y;
+      if (moved) movedCount++;
+      if (orphanCandidates.has(point.id)) orphanIds.push(table.id);
+      replacements.set(table.id, moved ? { ...table, x: point.x, y: point.y } : table);
+    }
+    if (movedCount === 0) continue;
+
+    const nextVenue: VenueData = {
+      ...venue,
+      objects: venue.objects.map((obj) => replacements.get(obj.id) ?? obj),
     };
+    const afterIds = detectAutoTableConflicts(nextVenue, clearances);
+    const afterConflicts = afterIds.size;
+    if ([...afterIds].some((id) => !beforeIds.has(id))) continue;
+    if (beforeConflicts > 0 && afterConflicts >= best.afterConflicts) continue;
+
+    best = { nextVenue, beforeConflicts, afterConflicts, movedCount, totalAutoTables, orphanIds };
+    if (afterConflicts === 0) break;
   }
 
-  // Regenerate auto aisles on re-flow only; preserve all user-drawn paths
-  const userObjects = result.nextVenue.objects.filter(
-    (o) => !(o.type === "path" && o.auto)
-  );
-  const nextVenueWithAisles: VenueData = {
-    ...result.nextVenue,
-    objects: [...userObjects, ...aislesToPathObjects(result.aisles)],
-  };
-  const afterConflicts = detectAutoTableConflicts(nextVenueWithAisles, clearances).size;
-  return {
-    nextVenue: nextVenueWithAisles,
-    beforeConflicts,
-    afterConflicts,
-    movedCount: result.placedCount,
-    totalAutoTables: autoTables.length,
-    orphanIds: result.orphanIds,
-  };
+  return best;
 }
