@@ -7,7 +7,7 @@ export type NativeSceneProps = {
  walk: {x:number;z:number;yaw:number;pitch:number}; selected?: string; chair?: VenueObject;
  seat?: {tableId:string;index:number}; heatColors: Record<string,string>;
  overrides: Record<string,Appearance>; diningStyleByTable: Record<string,{table?:Appearance;chair?:Appearance}>;
- centerpieces: Record<string,"flowers"|"water">; pick: (id:string)=>void;
+ centerpieces: Record<string,"flowers"|"water"|"study-rose"|"study-tulip"|"study-marigold">; flowerStudyFocus?: boolean; pick: (id:string)=>void;
  pickSeat: (seat:{tableId:string;index:number})=>void; inspect: (id:string)=>void;
  setting:"hall"|"lawn"|"open"; surface:"carpet"|"grass"|"wood"|"stone";
  reference:"gilded-ceremony"|"evening-lawn"|"manual"; lighting:"day"|"night";

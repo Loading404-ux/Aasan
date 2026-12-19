@@ -48,6 +48,17 @@ const VenueCanvas = dynamic(
   { ssr: false }
 );
 
+const plan3dEnabled = process.env.NEXT_PUBLIC_ENABLE_3D === "true";
+
+const VenueScene = dynamic(() => import("@/components/three/VenueScene"), {
+  ssr: false,
+  loading: () => (
+    <p className="p-4 text-sm text-muted-foreground" role="status">
+      Loading 3D venue…
+    </p>
+  ),
+});
+
 type ColorMode = "role" | "side" | "friend_group" | "warmth" | "diet";
 
 function guestsToEngine(rows: GuestRow[]): EngineGuest[] {
@@ -81,6 +92,8 @@ export function PlanStep() {
   const appendGuests = useEventStore((s) => s.appendGuests);
   const updateVenueObject = useEventStore((s) => s.updateVenueObject);
 
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
+  const show3d = plan3dEnabled && viewMode === "3d";
   const [activeTab, setActiveTab] = useState("summary");
   const [solving, setSolving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -387,9 +400,22 @@ export function PlanStep() {
               Solve, inspect placements, and replan late RSVPs.
             </p>
           </div>
-          <Badge variant="outline" className="text-[10px]">
-            2D | 3D (soon)
-          </Badge>
+          {plan3dEnabled ? (
+            <div className="flex shrink-0 gap-1" role="group" aria-label="Plan view">
+              <Button type="button" size="xs" variant={viewMode === "2d" ? "default" : "outline"}
+                aria-pressed={viewMode === "2d"} onClick={() => setViewMode("2d")}>
+                2D
+              </Button>
+              <Button type="button" size="xs" variant={viewMode === "3d" ? "default" : "outline"}
+                aria-pressed={viewMode === "3d"} onClick={() => setViewMode("3d")}>
+                3D
+              </Button>
+            </div>
+          ) : (
+            <Badge variant="outline" className="text-[10px]">
+              2D | 3D (soon)
+            </Badge>
+          )}
         </div>
 
         <Button
@@ -828,47 +854,55 @@ export function PlanStep() {
 
       {/* Canvas + Colour-by Legend Bar */}
       <div className="aasan-float-panel flex-1 flex flex-col min-w-0 min-h-[380px] overflow-hidden">
-        <div className="h-10 shrink-0 border-b border-border px-4 flex flex-wrap items-center justify-between gap-2 bg-card/80 text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-muted-foreground mr-1">Colour by:</span>
-            <SlidingPill<ColorMode>
-              value={colorMode}
-              onChange={setColorMode}
-              className="p-0.5"
-              itemClassName="px-2.5 py-0.5"
-              options={[
-                { value: "role", label: "Role" },
-                { value: "side", label: "Side" },
-                { value: "friend_group", label: "Group" },
-                { value: "warmth", label: "Warmth" },
-                { value: "diet", label: "Diet" },
-              ]}
-            />
+        {show3d ? (
+          <div className="min-h-0 flex-1 overflow-auto p-3">
+            <VenueScene />
           </div>
-          <span className="text-[11px] text-muted-foreground">
-            Icons: ♿ Wheelchair · ★ VIP · Sr Senior
-          </span>
-        </div>
+        ) : (
+          <>
+            <div className="h-10 shrink-0 border-b border-border px-4 flex flex-wrap items-center justify-between gap-2 bg-card/80 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-muted-foreground mr-1">Colour by:</span>
+                <SlidingPill<ColorMode>
+                  value={colorMode}
+                  onChange={setColorMode}
+                  className="p-0.5"
+                  itemClassName="px-2.5 py-0.5"
+                  options={[
+                    { value: "role", label: "Role" },
+                    { value: "side", label: "Side" },
+                    { value: "friend_group", label: "Group" },
+                    { value: "warmth", label: "Warmth" },
+                    { value: "diet", label: "Diet" },
+                  ]}
+                />
+              </div>
+              <span className="text-[11px] text-muted-foreground">
+                Icons: ♿ Wheelchair · ★ VIP · Sr Senior
+              </span>
+            </div>
 
-        <VenueCanvas
-          venue={venue}
-          selectedId={selectedTableId}
-          overlappingIds={overlappingIds}
-          snapEnabled={true}
-          readOnly
-          planOverlay={
-            latestPlan
-              ? { plan: latestPlan, showHeatmap: colorMode === "warmth" }
-              : undefined
-          }
-          onSelect={(id) => {
-            setSelectedTableId(id);
-            setAiExplanation(null);
-            if (id) setActiveTab("table");
-          }}
-          onUpdateObject={() => {}}
-          onDropNewObject={() => {}}
-        />
+            <VenueCanvas
+              venue={venue}
+              selectedId={selectedTableId}
+              overlappingIds={overlappingIds}
+              snapEnabled={true}
+              readOnly
+              planOverlay={
+                latestPlan
+                  ? { plan: latestPlan, showHeatmap: colorMode === "warmth" }
+                  : undefined
+              }
+              onSelect={(id) => {
+                setSelectedTableId(id);
+                setAiExplanation(null);
+                if (id) setActiveTab("table");
+              }}
+              onUpdateObject={() => {}}
+              onDropNewObject={() => {}}
+            />
+          </>
+        )}
       </div>
     </div>
   );

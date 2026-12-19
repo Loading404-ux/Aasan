@@ -78,9 +78,9 @@ function getWalkwayConflicts(venue) {
     for (const path of venue.objects) {
         if (path.type !== "path")
             continue;
-        const b = box(path);
+        const boxes = splitRoutedWalkway(path).map(segment=>box(segment));
         for (const obstacle of venue.objects)
-            if (obstacle.id !== path.id && covers(b, obstacle))
+            if (obstacle.id !== path.id && boxes.some(b=>covers(b, obstacle)))
                 conflicts.push({ path, obstacle });
     }
     return conflicts;
@@ -8751,13 +8751,15 @@ function OverviewCamera({ width, depth, height, top }) {
     const target = (0,react.useMemo)(() => [width / 2, height / 2, depth / 2], [width, height, depth]);
     const aspect = size.width / Math.max(1, size.height);
     const fov = camera instanceof PerspectiveCamera ? camera.getEffectiveFOV() : 45;
+    const sceneryMargin = top ? 0 : Math.min(8, Math.max(4, Math.min(width, depth) * .13));
+    const frameWidth = width + sceneryMargin * 2, frameDepth = depth + sceneryMargin * 2;
     (0,react.useLayoutEffect)(() => {
         const c = controls.current;
         if (!c)
             return;
-        frameOverview(c, camera, target, top, width, depth, height, fov, aspect, overviewFit);
+        frameOverview(c, camera, target, top, frameWidth, frameDepth, height, fov, aspect, overviewFit);
         invalidate();
-    }, [camera, width, depth, height, fov, aspect, top, target, invalidate]);
+    }, [camera, frameWidth, frameDepth, height, fov, aspect, top, target, invalidate]);
     const clamp = () => {
         const c = controls.current;
         if (!c)
