@@ -9,6 +9,8 @@ import {
   ClearanceConfig,
   DEFAULT_CLEARANCES,
   generateTableLayout,
+  LayoutStyle,
+  MainAisle,
   reflowAutoTables,
 } from "@/lib/table-layout";
 import type { RulePack, SolvePlan } from "@/engine/models";
@@ -35,17 +37,21 @@ export const DEFAULT_RULE_ROWS: RuleRowItem[] = [
   { id: "soft_avoid_dist", label: "Avoid pairs as far apart as possible", type: "soft", weight: 3, enabled: true, softKey: "avoidDistance" },
   { id: "soft_vip_stage", label: "VIP / close family near stage", type: "soft", weight: 3, enabled: true, softKey: "vipStage" },
   { id: "soft_hh_together", label: "Split households at adjacent tables", type: "soft", weight: 4, enabled: true, softKey: "householdTogether" },
-  { id: "soft_same_side", label: "Same side & friend groups together", type: "soft", weight: 2, enabled: true, softKey: "sameSideAge" },
+  { id: "soft_same_side", label: "Same side & friend groups together", type: "soft", weight: 3, enabled: true, softKey: "sameSideAge" },
+  { id: "soft_compactness", label: "Cluster compactness (side & friend groups)", type: "soft", weight: 2, enabled: true, softKey: "clusterCompactness" },
   { id: "soft_children_bar", label: "Children away from bar", type: "soft", weight: 3, enabled: true, softKey: "childrenFromBar" },
   { id: "soft_diet_prox", label: "Diet proximity to matching buffet", type: "soft", weight: 3, enabled: true, softKey: "dietProximity" },
   { id: "soft_jain_nonveg", label: "Jain households far from non-veg & bar", type: "soft", weight: 3, enabled: true, softKey: "jainFarNonveg" },
-  { id: "soft_speaker", label: "Seniors away from speakers", type: "soft", weight: 3, enabled: true, softKey: "speakerNoise" },
+  { id: "soft_speaker", label: "Seniors away from speakers", type: "soft", weight: 5, enabled: true, softKey: "speakerNoise" },
+  { id: "soft_speaker_all", label: "Speaker noise (all guests)", type: "soft", weight: 1, enabled: true, softKey: "speakerNoiseAll" },
   { id: "soft_move_cost", label: "Replan move cost (minimise moves)", type: "soft", weight: 5, enabled: true, softKey: "moveCost" },
 ];
 
 export interface TablesDraft {
   venue: VenueData;
+  aisles: MainAisle[];
   mode: "keep" | "replace";
+  layoutStyle: LayoutStyle;
   guestCount: number;
   seatsPerTable: number;
   bufferPercent: number;
@@ -129,6 +135,7 @@ interface EventStoreState {
     seatsPerTable: number;
     bufferPercent: number;
     tableShape?: "round" | "rect";
+    layoutStyle?: LayoutStyle;
     clearances?: ClearanceConfig;
     venueOverride?: VenueData;
   }) => void;
@@ -371,6 +378,7 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
     seatsPerTable,
     bufferPercent,
     tableShape = "round",
+    layoutStyle = "tidy",
     clearances,
     venueOverride,
   }) => {
@@ -392,6 +400,7 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
       guestCount: safeGuests,
       bufferPercent: safeBuffer,
       tableShape,
+      layoutStyle,
       clearances: activeClearances,
     });
 
@@ -399,7 +408,9 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
       clearances: activeClearances,
       draft: {
         venue: result.nextVenue,
+        aisles: result.aisles,
         mode,
+        layoutStyle,
         guestCount: safeGuests,
         seatsPerTable: safeSeats,
         bufferPercent: safeBuffer,

@@ -104,6 +104,8 @@ export interface RulePack {
     dietProximity: number;
     jainFarNonveg: number;
     speakerNoise: number;
+    speakerNoiseAll?: number;
+    clusterCompactness?: number;
     moveCost: number;
   };
   tagRules: TagRule[];

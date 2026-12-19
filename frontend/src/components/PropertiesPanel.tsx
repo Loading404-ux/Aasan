@@ -1,6 +1,25 @@
 "use client";
 
 import React from "react";
+import { Copy, Trash2 } from "lucide-react";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { BuffetServes, VenueData, VenueObject, WarmthOverride } from "@/types/venue";
 import { clampToVenue, getRoundTableRadius, PALETTE_ITEMS } from "@/lib/venue-utils";
 
@@ -14,7 +33,7 @@ interface PropertiesPanelProps {
   onDeleteObject: (id: string) => void;
 }
 
-export function PropertiesPanel({
+export const PropertiesPanel = React.memo(function PropertiesPanel({
   venue,
   selectedObject,
   isOverlapping,
@@ -25,41 +44,43 @@ export function PropertiesPanel({
 }: PropertiesPanelProps) {
   if (!selectedObject) {
     return (
-      <aside className="w-72 shrink-0 border-l border-ink/15 bg-ivory p-4 flex flex-col gap-4 overflow-y-auto">
+      <aside className="aasan-float-panel w-full md:w-72 shrink-0 p-4 flex flex-col gap-4 overflow-y-auto">
         <div>
-          <h2 className="text-sm font-semibold text-ink">Venue</h2>
-          <p className="text-xs text-ink/60 mt-0.5">Dimensions in metres</p>
+          <h2 className="text-xs font-bold uppercase tracking-wider text-ink/80">Venue</h2>
+          <p className="text-[11px] text-muted-foreground mt-0.5">Dimensions in metres</p>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-            Width (m)
-            <input
+        <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-card p-3">
+          <div className="space-y-1">
+            <Label htmlFor="venue-width" className="text-xs">Width (m)</Label>
+            <Input
+              id="venue-width"
               type="number"
               min={10}
               max={120}
               step={1}
               value={venue.width}
               onChange={(e) => onUpdateVenueSize(Number(e.target.value) || 40, venue.depth)}
-              className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums text-ink focus:outline-none focus:border-peacock"
+              className="tabular-nums h-8"
             />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-            Depth (m)
-            <input
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="venue-depth" className="text-xs">Depth (m)</Label>
+            <Input
+              id="venue-depth"
               type="number"
               min={10}
               max={120}
               step={1}
               value={venue.depth}
               onChange={(e) => onUpdateVenueSize(venue.width, Number(e.target.value) || 30)}
-              className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums text-ink focus:outline-none focus:border-peacock"
+              className="tabular-nums h-8"
             />
-          </label>
+          </div>
         </div>
 
-        <div className="mt-2 p-3 rounded border border-ink/10 bg-white text-xs text-ink/75 space-y-1.5">
-          <p className="font-medium text-ink">Tips</p>
+        <div className="rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground space-y-1.5">
+          <p className="font-semibold text-ink">Tips</p>
           <p>Select any object on the floor to move, resize, rotate, or edit its seats.</p>
         </div>
       </aside>
@@ -92,206 +113,273 @@ export function PropertiesPanel({
       : paletteDescription;
 
   return (
-    <aside className="w-72 shrink-0 border-l border-ink/15 bg-ivory p-4 flex flex-col gap-4 overflow-y-auto">
-      <div className="flex items-center justify-between">
+    <aside className="aasan-float-panel w-full md:w-72 shrink-0 p-4 flex flex-col gap-3 overflow-y-auto">
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-ink">{selectedObject.label || selectedObject.id}</h2>
-          <p className="text-xs text-ink/60 capitalize">
+          <h2 className="text-sm font-bold text-ink">
+            {selectedObject.label || selectedObject.id}
+          </h2>
+          <p className="text-xs text-muted-foreground capitalize">
             {selectedObject.id} · {selectedObject.type.replace("_", " ")}
           </p>
         </div>
         {isOverlapping && (
-          <span className="px-2 py-0.5 rounded bg-rani/15 text-rani text-xs font-medium">
-            Overlap
-          </span>
+          <Badge variant="destructive">Overlap</Badge>
         )}
       </div>
 
-      <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-        Name / Label
-        <input
+      <div className="space-y-1">
+        <Label htmlFor="obj-label" className="text-xs">Name / Label</Label>
+        <Input
+          id="obj-label"
           type="text"
           placeholder={selectedObject.id}
           value={selectedObject.label ?? ""}
           onChange={(e) => updateField({ label: e.target.value })}
-          className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm text-ink focus:outline-none focus:border-peacock"
+          className="h-8 text-xs bg-card"
         />
-      </label>
-
-      <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-          X (m)
-          <input
-            type="number"
-            step={0.5}
-            value={selectedObject.x}
-            onChange={(e) => updateField({ x: Number(e.target.value) })}
-            className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums focus:outline-none focus:border-peacock"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-          Y (m)
-          <input
-            type="number"
-            step={0.5}
-            value={selectedObject.y}
-            onChange={(e) => updateField({ y: Number(e.target.value) })}
-            className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums focus:outline-none focus:border-peacock"
-          />
-        </label>
       </div>
 
-      {selectedObject.r !== undefined ? (
-        <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-          Radius (m)
-          <input
-            type="number"
-            min={0.4}
-            step={0.1}
-            value={selectedObject.r}
-            onChange={(e) => updateField({ r: Math.max(0.4, Number(e.target.value)) })}
-            className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums focus:outline-none focus:border-peacock"
-          />
-        </label>
-      ) : (
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-            Width (m)
-            <input
-              type="number"
-              min={0.5}
-              step={0.5}
-              value={selectedObject.w ?? 2}
-              onChange={(e) => updateField({ w: Math.max(0.5, Number(e.target.value)) })}
-              className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums focus:outline-none focus:border-peacock"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-            Depth (m)
-            <input
-              type="number"
-              min={0.5}
-              step={0.5}
-              value={selectedObject.d ?? 2}
-              onChange={(e) => updateField({ d: Math.max(0.5, Number(e.target.value)) })}
-              className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums focus:outline-none focus:border-peacock"
-            />
-          </label>
-        </div>
-      )}
-
-      <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-        Rotation (deg)
-        <input
-          type="number"
-          step={15}
-          value={selectedObject.rotation ?? 0}
-          onChange={(e) => updateField({ rotation: ((Number(e.target.value) % 360) + 360) % 360 })}
-          className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums focus:outline-none focus:border-peacock"
-        />
-      </label>
-
-      {selectedObject.type === "table" && (
-        <div className="space-y-3 pt-2 border-t border-ink/10">
-          <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-              Seats
-              <input
+      <Accordion
+        multiple
+        defaultValue={["position", "size", "seating", "advanced"]}
+        className="space-y-1"
+      >
+        <AccordionItem value="position" className="rounded-lg border border-border bg-card px-3">
+          <AccordionTrigger className="py-2.5 text-xs font-semibold">Position</AccordionTrigger>
+          <AccordionContent className="pb-3 space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label htmlFor="obj-x" className="text-[11px]">X (m)</Label>
+                <Input
+                  id="obj-x"
+                  type="number"
+                  step={0.5}
+                  value={selectedObject.x}
+                  onChange={(e) => updateField({ x: Number(e.target.value) })}
+                  className="h-8 text-xs tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="obj-y" className="text-[11px]">Y (m)</Label>
+                <Input
+                  id="obj-y"
+                  type="number"
+                  step={0.5}
+                  value={selectedObject.y}
+                  onChange={(e) => updateField({ y: Number(e.target.value) })}
+                  className="h-8 text-xs tabular-nums"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="obj-rot" className="text-[11px]">Rotation (deg)</Label>
+              <Input
+                id="obj-rot"
                 type="number"
-                min={1}
-                max={24}
-                value={selectedObject.seats ?? 10}
-                onChange={(e) => {
-                  const nextSeats = Math.max(1, Number(e.target.value));
-                  const patch: Partial<VenueObject> = { seats: nextSeats };
-                  if (selectedObject.r !== undefined) {
-                    patch.r = getRoundTableRadius(nextSeats);
-                  }
-                  updateField(patch);
-                }}
-                className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums focus:outline-none focus:border-peacock"
+                step={15}
+                value={selectedObject.rotation ?? 0}
+                onChange={(e) =>
+                  updateField({ rotation: ((Number(e.target.value) % 360) + 360) % 360 })
+                }
+                className="h-8 text-xs tabular-nums"
               />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-              Wheelchair
-              <input
-                type="number"
-                min={0}
-                max={6}
-                value={selectedObject.wheelchairSpots ?? 0}
-                onChange={(e) => updateField({ wheelchairSpots: Math.max(0, Number(e.target.value)) })}
-                className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm tabular-nums focus:outline-none focus:border-peacock"
-              />
-            </label>
-          </div>
+            </div>
+          </AccordionContent>
+        </AccordionItem>
 
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-            Warmth Override
-            <select
-              value={selectedObject.warmthOverride ?? "auto"}
-              onChange={(e) =>
-                updateField({ warmthOverride: e.target.value as WarmthOverride })
-              }
-              className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm text-ink focus:outline-none focus:border-peacock"
-            >
-              <option value="auto">Auto</option>
-              <option value="warm">Warm</option>
-              <option value="cold">Cold</option>
-            </select>
-          </label>
-        </div>
-      )}
+        <AccordionItem value="size" className="rounded-lg border border-border bg-card px-3">
+          <AccordionTrigger className="py-2.5 text-xs font-semibold">Size</AccordionTrigger>
+          <AccordionContent className="pb-3">
+            {selectedObject.r !== undefined ? (
+              <div className="space-y-1">
+                <Label htmlFor="obj-r" className="text-[11px]">Radius (m)</Label>
+                <Input
+                  id="obj-r"
+                  type="number"
+                  min={0.4}
+                  step={0.1}
+                  value={selectedObject.r}
+                  onChange={(e) => updateField({ r: Math.max(0.4, Number(e.target.value)) })}
+                  className="h-8 text-xs tabular-nums"
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="obj-w" className="text-[11px]">Width (m)</Label>
+                  <Input
+                    id="obj-w"
+                    type="number"
+                    min={0.5}
+                    step={0.5}
+                    value={selectedObject.w ?? 2}
+                    onChange={(e) => updateField({ w: Math.max(0.5, Number(e.target.value)) })}
+                    className="h-8 text-xs tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="obj-d" className="text-[11px]">Depth (m)</Label>
+                  <Input
+                    id="obj-d"
+                    type="number"
+                    min={0.5}
+                    step={0.5}
+                    value={selectedObject.d ?? 2}
+                    onChange={(e) => updateField({ d: Math.max(0.5, Number(e.target.value)) })}
+                    className="h-8 text-xs tabular-nums"
+                  />
+                </div>
+              </div>
+            )}
+          </AccordionContent>
+        </AccordionItem>
 
-      {(selectedObject.type === "gate" || selectedObject.type === "open_side") && (
-        <label className="flex items-center gap-2 pt-2 border-t border-ink/10 text-xs font-medium text-ink cursor-pointer">
-          <input
-            type="checkbox"
-            checked={Boolean(selectedObject.draught)}
-            onChange={(e) => updateField({ draught: e.target.checked })}
-            className="accent-peacock"
-          />
-          Cold draught source
-        </label>
-      )}
+        {selectedObject.type === "table" && (
+          <AccordionItem value="seating" className="rounded-lg border border-border bg-card px-3">
+            <AccordionTrigger className="py-2.5 text-xs font-semibold">Seating</AccordionTrigger>
+            <AccordionContent className="pb-3 space-y-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="obj-seats" className="text-[11px]">Seats</Label>
+                  <Input
+                    id="obj-seats"
+                    type="number"
+                    min={1}
+                    max={24}
+                    value={selectedObject.seats ?? 10}
+                    onChange={(e) => {
+                      const nextSeats = Math.max(1, Number(e.target.value));
+                      const patch: Partial<VenueObject> = { seats: nextSeats };
+                      if (selectedObject.r !== undefined) {
+                        patch.r = getRoundTableRadius(nextSeats);
+                      }
+                      updateField(patch);
+                    }}
+                    className="h-8 text-xs tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="obj-wc" className="text-[11px]">Wheelchair</Label>
+                  <Input
+                    id="obj-wc"
+                    type="number"
+                    min={0}
+                    max={6}
+                    value={selectedObject.wheelchairSpots ?? 0}
+                    onChange={(e) =>
+                      updateField({ wheelchairSpots: Math.max(0, Number(e.target.value)) })
+                    }
+                    className="h-8 text-xs tabular-nums"
+                  />
+                </div>
+              </div>
 
-      {selectedObject.type === "buffet" && (
-        <label className="flex flex-col gap-1 pt-2 border-t border-ink/10 text-xs font-medium text-ink/80">
-          Serves
-          <select
-            value={selectedObject.serves ?? "both"}
-            onChange={(e) => updateField({ serves: e.target.value as BuffetServes })}
-            className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm text-ink focus:outline-none focus:border-peacock"
-          >
-            <option value="both">Both (Veg &amp; Non-veg)</option>
-            <option value="veg">Veg</option>
-            <option value="nonveg">Non-veg</option>
-          </select>
-        </label>
-      )}
+              <div className="space-y-1">
+                <Label className="text-[11px]">Warmth Override</Label>
+                <Select
+                  value={selectedObject.warmthOverride ?? "auto"}
+                  onValueChange={(val) => {
+                    if (val) updateField({ warmthOverride: val as WarmthOverride });
+                  }}
+                >
+                  <SelectTrigger className="h-8 w-full text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-card text-foreground border border-border">
+                    <SelectItem value="auto">Auto</SelectItem>
+                    <SelectItem value="warm">Warm</SelectItem>
+                    <SelectItem value="cold">Cold</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </AccordionContent>
+          </AccordionItem>
+        )}
 
-      <div className="mt-auto pt-4 border-t border-ink/10 flex flex-col gap-3">
+        {(selectedObject.type === "gate" ||
+          selectedObject.type === "open_side" ||
+          selectedObject.type === "buffet" ||
+          selectedObject.type === "table") && (
+          <AccordionItem value="advanced" className="rounded-lg border border-border bg-card px-3">
+            <AccordionTrigger className="py-2.5 text-xs font-semibold">Advanced</AccordionTrigger>
+            <AccordionContent className="pb-3 space-y-2.5">
+              {(selectedObject.type === "gate" || selectedObject.type === "open_side") && (
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="obj-draught" className="text-xs">Cold draught source</Label>
+                  <Switch
+                    id="obj-draught"
+                    checked={Boolean(selectedObject.draught)}
+                    onCheckedChange={(checked) => updateField({ draught: Boolean(checked) })}
+                  />
+                </div>
+              )}
+
+              {selectedObject.type === "buffet" && (
+                <div className="space-y-1">
+                  <Label className="text-[11px]">Serves</Label>
+                  <Select
+                    value={selectedObject.serves ?? "both"}
+                    onValueChange={(val) => {
+                      if (val) updateField({ serves: val as BuffetServes });
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-full text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-card text-foreground border border-border">
+                      <SelectItem value="both">Both (Veg &amp; Non-veg)</SelectItem>
+                      <SelectItem value="veg">Veg</SelectItem>
+                      <SelectItem value="nonveg">Non-veg</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {selectedObject.type === "table" && (
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="obj-pinned" className="text-xs">Pin table position</Label>
+                  <Switch
+                    id="obj-pinned"
+                    checked={Boolean(selectedObject.pinned)}
+                    onCheckedChange={(checked) => updateField({ pinned: Boolean(checked) })}
+                  />
+                </div>
+              )}
+            </AccordionContent>
+          </AccordionItem>
+        )}
+      </Accordion>
+
+      <div className="mt-auto pt-3 border-t border-border flex flex-col gap-2.5">
         {description && (
-          <div className="p-2.5 rounded border border-ink/10 bg-white/80">
-            <p className="text-[11px] leading-snug text-ink/75">{description}</p>
-          </div>
+          <p className="rounded-lg border border-border bg-card/80 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
+            {description}
+          </p>
         )}
         <div className="flex gap-2">
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => onDuplicateObject(selectedObject)}
-            className="flex-1 px-3 py-1.5 rounded border border-ink/20 bg-white hover:border-peacock text-xs font-medium text-ink cursor-pointer"
+            className="aasan-press flex-1"
           >
+            <Copy className="size-3.5" />
             Duplicate
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="destructive"
+            size="sm"
             onClick={() => onDeleteObject(selectedObject.id)}
-            className="flex-1 px-3 py-1.5 rounded border border-rani/30 bg-rani/10 hover:bg-rani/20 text-xs font-medium text-rani cursor-pointer"
+            className="aasan-press flex-1"
           >
+            <Trash2 className="size-3.5" />
             Delete
-          </button>
+          </Button>
         </div>
       </div>
     </aside>
   );
-}
+});

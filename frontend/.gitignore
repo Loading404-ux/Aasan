@@ -12,7 +12,7 @@
 .playwright-mcp/
 # testing
 /coverage
-
+/.agents/
 # next.js
 /.next/
 /out/

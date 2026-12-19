@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   reactCompiler: true,
   experimental: {
     turbopackPluginRuntimeStrategy: "workerThreads",
+    optimizePackageImports: ["lucide-react", "@tabler/icons-react", "@base-ui/react"],
   },
   turbopack: {
     rules: {

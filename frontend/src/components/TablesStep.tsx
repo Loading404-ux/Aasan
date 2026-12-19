@@ -1,9 +1,17 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import { toast } from "sonner";
+import { AlertCircle, Check, LayoutGrid, Plus, SlidersHorizontal } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { clampToVenue, detectOverlaps } from "@/lib/venue-utils";
-import { ClearanceConfig } from "@/lib/table-layout";
+import { ClearanceConfig, LayoutStyle } from "@/lib/table-layout";
 import { useEventStore } from "@/store/useEventStore";
 
 const VenueCanvas = dynamic(
@@ -34,11 +42,28 @@ export function TablesStep() {
   const [clearances, setClearances] = useState<ClearanceConfig>(
     draft?.clearances ?? storeClearances
   );
+  const [layoutStyle, setLayoutStyle] = useState<LayoutStyle>(
+    draft?.layoutStyle ?? "tidy"
+  );
   const [showClearances, setShowClearances] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
 
   const activeMode = draft?.mode ?? "keep";
   const previewVenue = draft?.venue ?? venue;
+
+  useEffect(() => {
+    if (!draft && csvGuestCount > 0) {
+      generateDraft({
+        mode: "keep",
+        guestCount: csvGuestCount,
+        seatsPerTable,
+        bufferPercent,
+        layoutStyle,
+        clearances,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [csvGuestCount]);
 
   const existingStats = useMemo(() => {
     let tables = 0;
@@ -91,6 +116,7 @@ export function TablesStep() {
     overrides?: {
       seats?: number;
       shape?: "round" | "rect";
+      style?: LayoutStyle;
       nextClearances?: ClearanceConfig;
       widerBy?: number;
       deeperBy?: number;
@@ -100,8 +126,10 @@ export function TablesStep() {
     const nextSeats = overrides?.seats ?? safeSeats;
     const nextClearances = overrides?.nextClearances ?? clearances;
     const nextShape = overrides?.shape ?? draft?.tableShape ?? "round";
+    const nextStyle = overrides?.style ?? layoutStyle;
 
     if (overrides?.seats) setSeatsPerTable(overrides.seats);
+    if (overrides?.style) setLayoutStyle(overrides.style);
     if (overrides?.nextClearances) setClearances(overrides.nextClearances);
 
     let nextVenueBase = venue;
@@ -122,298 +150,384 @@ export function TablesStep() {
       seatsPerTable: nextSeats,
       bufferPercent: safeBuffer,
       tableShape: nextShape,
+      layoutStyle: nextStyle,
       clearances: nextClearances,
       venueOverride: nextVenueBase,
     });
   }
 
   return (
-    <div className="flex-1 flex min-h-0 bg-ivory">
-      {/* Left Control Panel */}
-      <aside className="w-80 shrink-0 border-r border-ink/15 bg-ivory p-4 flex flex-col gap-4 overflow-y-auto">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold text-ink">Tables</h2>
-            <p className="text-xs text-ink/65 mt-0.5">
-              Calculate tables needed and place them around existing venue objects.
-            </p>
-          </div>
-          {draft && (
-            <span className="shrink-0 px-2 py-0.5 rounded bg-marigold/25 text-ink text-[10px] font-semibold">
-              Unapplied
-            </span>
-          )}
-        </div>
-
-        {/* Existing venue tables */}
-        <div className="rounded border border-ink/15 bg-white p-3 space-y-1">
-          <p className="text-[11px] font-semibold text-ink/65 uppercase tracking-wide">
-            Existing in Venue
-          </p>
-          <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+    <div className="flex-1 flex flex-col md:flex-row gap-3 p-3 min-h-0 bg-ivory overflow-y-auto md:overflow-hidden">
+      {/* Left Control Column */}
+      <aside className="aasan-float-panel w-full md:w-84 shrink-0 flex flex-col min-h-0 overflow-hidden">
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="text-ink/60 block text-[11px]">Tables</span>
-              <span className="font-bold text-ink">{existingStats.tables}</span>
+              <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                <LayoutGrid className="size-4 text-peacock" />
+                Tables
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Auto-place tables around clearances and main aisles.
+              </p>
             </div>
-            <div>
-              <span className="text-ink/60 block text-[11px]">Seats</span>
-              <span className="font-bold text-ink">{existingStats.seats}</span>
-            </div>
-            <div>
-              <span className="text-ink/60 block text-[11px]">Wheelchair</span>
-              <span className="font-bold text-ink">{existingStats.wheelchair}</span>
-            </div>
+            {draft && (
+              <Badge className="bg-marigold/25 text-ink text-[10px]">
+                Unapplied
+              </Badge>
+            )}
           </div>
-        </div>
 
-        {/* Inputs */}
-        <div className="space-y-3">
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-            Guests {csvGuestCount > 0 ? `(from CSV: ${csvGuestCount})` : "(manual)"}
-            <input
-              type="number"
-              min={0}
-              max={5000}
-              value={guestCount}
-              onChange={(e) => setGuestCount(Math.max(0, Number(e.target.value)))}
-              className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm font-semibold tabular-nums text-ink focus:outline-none focus:border-peacock"
-            />
-          </label>
+          {/* Existing venue tables */}
+          <Card className="py-0">
+            <CardContent className="p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
+                Existing in Venue
+              </p>
+              <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                <div>
+                  <span className="text-muted-foreground block text-[11px]">Tables</span>
+                  <span className="font-bold text-ink text-sm">{existingStats.tables}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block text-[11px]">Seats</span>
+                  <span className="font-bold text-ink text-sm">{existingStats.seats}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block text-[11px]">Wheelchair</span>
+                  <span className="font-bold text-ink text-sm">{existingStats.wheelchair}</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-              Seats / table
-              <input
-                type="number"
-                min={2}
-                max={24}
-                value={seatsPerTable}
-                onChange={(e) => setSeatsPerTable(Math.max(2, Number(e.target.value)))}
-                className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm font-semibold tabular-nums text-ink focus:outline-none focus:border-peacock"
-              />
-            </label>
+          {/* Inputs Card */}
+          <Card className="py-0">
+            <CardHeader className="px-3 py-2.5 border-b border-border">
+              <CardTitle className="text-xs font-semibold">Layout Inputs</CardTitle>
+            </CardHeader>
+            <CardContent className="p-3 space-y-3">
+              <div className="space-y-1">
+                <Label htmlFor="tbl-guests" className="text-xs">
+                  Guests {csvGuestCount > 0 ? `(from CSV: ${csvGuestCount})` : "(manual)"}
+                </Label>
+                <Input
+                  id="tbl-guests"
+                  type="number"
+                  min={0}
+                  max={5000}
+                  value={guestCount}
+                  onChange={(e) => setGuestCount(Math.max(0, Number(e.target.value)))}
+                  className="h-8 font-semibold tabular-nums"
+                />
+              </div>
 
-            <label className="flex flex-col gap-1 text-xs font-medium text-ink/80">
-              Buffer (%)
-              <input
-                type="number"
-                min={0}
-                max={50}
-                value={bufferPercent}
-                onChange={(e) => setBufferPercent(Math.max(0, Number(e.target.value)))}
-                className="px-2.5 py-1.5 rounded border border-ink/20 bg-white text-sm font-semibold tabular-nums text-ink focus:outline-none focus:border-peacock"
-              />
-            </label>
-          </div>
-        </div>
-
-        {/* Live Maths */}
-        <div className="rounded border border-ink/15 bg-white p-3 space-y-1.5 text-xs">
-          <p className="text-[11px] font-semibold text-ink/65 uppercase tracking-wide mb-1">
-            Live Maths
-          </p>
-          <div className="flex justify-between">
-            <span className="text-ink/70">Total tables needed</span>
-            <span className="font-bold tabular-nums">{totalTablesNeeded}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-ink/70">Existing tables</span>
-            <span className="font-semibold tabular-nums">{existingStats.tables}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-ink/70">New tables to add</span>
-            <span className="font-bold tabular-nums text-peacock">{newTablesToAdd}</span>
-          </div>
-          <div className="flex justify-between border-t border-ink/10 pt-1.5">
-            <span className="text-ink/70">Total seats</span>
-            <span className="font-bold tabular-nums">{plannedTotalSeats}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-ink/70">Spare seats</span>
-            <span className="font-semibold tabular-nums">{spareSeats}</span>
-          </div>
-        </div>
-
-        {/* Editable Clearances */}
-        <div className="border-t border-ink/10 pt-2">
-          <button
-            type="button"
-            onClick={() => setShowClearances((s) => !s)}
-            className="text-xs font-medium text-peacock hover:underline cursor-pointer"
-          >
-            {showClearances ? "Hide clearances (m)" : "Edit clearances (m)"}
-          </button>
-
-          {showClearances && (
-            <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
-              {(
-                [
-                  ["stageFront", "Stage (all sides)"],
-                  ["danceFloor", "Dance floor"],
-                  ["buffet", "Buffet"],
-                  ["bar", "Bar"],
-                  ["gate", "Gate"],
-                  ["washroom", "Washroom"],
-                  ["tableAisle", "Table aisle"],
-                  ["chairDepth", "Chair depth"],
-                  ["wallMargin", "Wall margin"],
-                ] as [keyof ClearanceConfig, string][]
-              ).map(([key, label]) => (
-                <label key={key} className="flex flex-col gap-0.5 text-ink/75">
-                  {label}
-                  <input
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <Label htmlFor="tbl-seats" className="text-xs">Seats / table</Label>
+                  <Input
+                    id="tbl-seats"
+                    type="number"
+                    min={2}
+                    max={24}
+                    value={seatsPerTable}
+                    onChange={(e) => setSeatsPerTable(Math.max(2, Number(e.target.value)))}
+                    className="h-8 font-semibold tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="tbl-buffer" className="text-xs">Buffer (%)</Label>
+                  <Input
+                    id="tbl-buffer"
                     type="number"
                     min={0}
-                    max={10}
-                    step={0.1}
-                    value={clearances[key]}
-                    onChange={(e) =>
-                      setClearances((prev) => ({
-                        ...prev,
-                        [key]: Math.max(0, Number(e.target.value)),
-                      }))
-                    }
-                    className="px-2 py-1 rounded border border-ink/20 bg-white text-xs tabular-nums"
+                    max={50}
+                    value={bufferPercent}
+                    onChange={(e) => setBufferPercent(Math.max(0, Number(e.target.value)))}
+                    className="h-8 font-semibold tabular-nums"
                   />
-                </label>
-              ))}
-            </div>
-          )}
-        </div>
+                </div>
+              </div>
 
-        {/* Action Buttons */}
-        <div className="space-y-2 pt-2 border-t border-ink/10">
-          <button
-            type="button"
-            onClick={() => runLayout("keep")}
-            className="w-full px-3 py-2 rounded bg-marigold hover:bg-marigold/90 text-xs font-semibold text-ink cursor-pointer"
-          >
-            Keep my tables, add the rest
-          </button>
+              <div className="grid grid-cols-2 rounded-full border border-border bg-surface-muted p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => runLayout(activeMode, { style: "tidy" })}
+                  className={`py-1 rounded-full font-medium cursor-pointer transition-all ${
+                    layoutStyle === "tidy"
+                      ? "bg-peacock text-ivory shadow-xs"
+                      : "text-ink/70 hover:text-ink"
+                  }`}
+                >
+                  Tidy rows
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runLayout(activeMode, { style: "compact" })}
+                  className={`py-1 rounded-full font-medium cursor-pointer transition-all ${
+                    layoutStyle === "compact"
+                      ? "bg-peacock text-ivory shadow-xs"
+                      : "text-ink/70 hover:text-ink"
+                  }`}
+                >
+                  Compact
+                </button>
+              </div>
+            </CardContent>
+          </Card>
 
-          {!confirmReplace ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReplace(true)}
-              className="w-full px-3 py-2 rounded border border-rani/30 bg-rani/10 hover:bg-rani/20 text-xs font-medium text-rani cursor-pointer"
-            >
-              Replace all tables
-            </button>
-          ) : (
-            <div className="rounded border border-rani/40 bg-rani/10 p-2.5 space-y-2">
-              <p className="text-[11px] font-medium text-rani">
-                Replace all {existingStats.tables} existing tables with {totalTablesNeeded} new
-                tables?
+          {/* Live Maths Card */}
+          <Card className="py-0">
+            <CardContent className="p-3 space-y-1.5 text-xs">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                Live Maths
               </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => runLayout("replace")}
-                  className="flex-1 px-2 py-1 rounded bg-rani text-ivory text-xs font-semibold cursor-pointer"
-                >
-                  Confirm
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmReplace(false)}
-                  className="flex-1 px-2 py-1 rounded border border-ink/20 bg-white text-xs font-medium text-ink cursor-pointer"
-                >
-                  Cancel
-                </button>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Total tables needed</span>
+                <span className="font-bold tabular-nums">{totalTablesNeeded}</span>
               </div>
-            </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Existing tables</span>
+                <span className="font-semibold tabular-nums">{existingStats.tables}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">New tables to add</span>
+                <span className="font-bold tabular-nums text-peacock">{newTablesToAdd}</span>
+              </div>
+              <div className="flex justify-between border-t border-border pt-1.5">
+                <span className="text-muted-foreground">Total seats</span>
+                <span className="font-bold tabular-nums">{plannedTotalSeats}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Spare seats</span>
+                <span className="font-semibold tabular-nums">{spareSeats}</span>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Editable Clearances */}
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => setShowClearances((s) => !s)}
+              className="text-peacock gap-1 px-1"
+            >
+              <SlidersHorizontal className="size-3" />
+              {showClearances ? "Hide clearances (m)" : "Edit clearances (m)"}
+            </Button>
+
+            {showClearances && (
+              <Card className="aasan-fade-up py-0">
+                <CardContent className="p-3 grid grid-cols-2 gap-2 text-[11px]">
+                  {(
+                    [
+                      ["speakerSide", "Speaker side"],
+                      ["speakerFront", "Speaker front"],
+                      ["speakerRoundRadius", "Speaker round r"],
+                      ["barFront", "Bar front"],
+                      ["barSide", "Bar side"],
+                      ["buffet", "Buffet"],
+                      ["danceFloor", "Dance floor"],
+                      ["stageFront", "Stage front"],
+                      ["stageSide", "Stage side"],
+                      ["stageBack", "Stage back"],
+                      ["gate", "Gate"],
+                      ["washroom", "Washroom"],
+                      ["heater", "Heater"],
+                      ["mainAisleStage", "Aisle gate→stage"],
+                      ["mainAisleBuffet", "Aisle gate→buffet"],
+                      ["crossAisle", "Cross aisle"],
+                      ["tableAisle", "Table aisle"],
+                      ["chairDepth", "Chair depth"],
+                      ["wallMargin", "Wall margin"],
+                    ] as [keyof ClearanceConfig, string][]
+                  ).map(([key, label]) => (
+                    <label key={key} className="flex flex-col gap-0.5 text-muted-foreground">
+                      {label}
+                      <Input
+                        type="number"
+                        min={0}
+                        max={10}
+                        step={0.1}
+                        value={clearances[key]}
+                        onChange={(e) =>
+                          setClearances((prev) => ({
+                            ...prev,
+                            [key]: Math.max(0, Number(e.target.value)),
+                          }))
+                        }
+                        className="h-7 px-2 text-xs tabular-nums"
+                      />
+                    </label>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+          </div>
+
+          {/* Actions */}
+          <div className="space-y-2">
+            <Button
+              type="button"
+              onClick={() => runLayout("keep")}
+              className="aasan-press w-full font-semibold"
+            >
+              <Plus className="size-3.5" />
+              Keep my tables, add the rest
+            </Button>
+
+            {!confirmReplace ? (
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => setConfirmReplace(true)}
+                className="aasan-press w-full"
+              >
+                Replace all tables
+              </Button>
+            ) : (
+              <Card className="aasan-fade-up border-rani/40 bg-rani/10 py-0">
+                <CardContent className="p-2.5 space-y-2">
+                  <p className="text-[11px] font-medium text-rani">
+                    Replace all {existingStats.tables} existing tables with {totalTablesNeeded} new tables?
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="xs"
+                      onClick={() => runLayout("replace")}
+                      className="flex-1 bg-rani text-ivory hover:bg-rani/90"
+                    >
+                      Confirm
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => setConfirmReplace(false)}
+                      className="flex-1 bg-card"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+
+          {/* Shortfall Alert + What-ifs */}
+          {draft?.fitMessage && (
+            <Alert variant="destructive" className="aasan-fade-up border-rani bg-rani/10 text-rani">
+              <AlertCircle className="size-4" />
+              <AlertTitle className="text-xs font-bold">Shortfall</AlertTitle>
+              <AlertDescription className="space-y-2 text-xs text-rani">
+                <p>{draft.fitMessage}</p>
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => runLayout(activeMode, { seats: 12 })}
+                    className="bg-card text-ink text-[11px]"
+                  >
+                    12 seats / table
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => runLayout(activeMode, { shape: "rect" })}
+                    className="bg-card text-ink text-[11px]"
+                  >
+                    Rectangular tables
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      runLayout(activeMode, {
+                        nextClearances: { ...clearances, tableAisle: 1.2 },
+                      })
+                    }
+                    className="bg-card text-ink text-[11px]"
+                  >
+                    Aisle 1.2 m
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => runLayout(activeMode, { widerBy: 5 })}
+                    className="bg-card text-ink text-[11px]"
+                  >
+                    Venue +5 m wide
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => runLayout(activeMode, { deeperBy: 5 })}
+                    className="bg-card text-ink text-[11px]"
+                  >
+                    Venue +5 m deep
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
           )}
         </div>
 
-        {draft?.fitMessage && (
-          <div
-            role="alert"
-            className="rounded border border-rani bg-rani/15 p-3 space-y-2 text-xs text-rani"
-          >
-            <p className="font-semibold">{draft.fitMessage}</p>
-            <div className="space-y-1">
-              <p className="text-[11px] text-ink/75 font-medium">Try what-if:</p>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => runLayout(activeMode, { seats: 12 })}
-                  className="px-2 py-1 rounded border border-ink/20 bg-white text-[11px] font-medium text-ink hover:border-peacock cursor-pointer"
-                >
-                  12 seats / table
-                </button>
-                <button
-                  type="button"
-                  onClick={() => runLayout(activeMode, { shape: "rect" })}
-                  className="px-2 py-1 rounded border border-ink/20 bg-white text-[11px] font-medium text-ink hover:border-peacock cursor-pointer"
-                >
-                  Rectangular tables
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    runLayout(activeMode, {
-                      nextClearances: { ...clearances, tableAisle: 1.2 },
-                    })
-                  }
-                  className="px-2 py-1 rounded border border-ink/20 bg-white text-[11px] font-medium text-ink hover:border-peacock cursor-pointer"
-                >
-                  Aisle 1.2 m
-                </button>
-                <button
-                  type="button"
-                  onClick={() => runLayout(activeMode, { widerBy: 5 })}
-                  className="px-2 py-1 rounded border border-ink/20 bg-white text-[11px] font-medium text-ink hover:border-peacock cursor-pointer"
-                >
-                  Venue +5 m wide
-                </button>
-                <button
-                  type="button"
-                  onClick={() => runLayout(activeMode, { deeperBy: 5 })}
-                  className="px-2 py-1 rounded border border-ink/20 bg-white text-[11px] font-medium text-ink hover:border-peacock cursor-pointer"
-                >
-                  Venue +5 m deep
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Footer Apply / Discard / Back */}
-        <div className="mt-auto pt-3 border-t border-ink/10 space-y-2">
+        {/* Sticky Apply / Discard / Back */}
+        <div className="shrink-0 p-3 border-t border-border bg-card/95 backdrop-blur-sm space-y-2">
           <div className="flex gap-2">
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               disabled={!draft}
-              onClick={discardDraft}
-              className="flex-1 px-3 py-2 rounded border border-ink/20 bg-white hover:border-rani text-xs font-medium text-ink disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              onClick={() => {
+                discardDraft();
+                toast.info("Preview discarded");
+              }}
+              className="aasan-press flex-1"
             >
               Discard
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              size="sm"
               disabled={!draft}
-              onClick={applyDraft}
-              className="flex-1 px-3 py-2 rounded bg-peacock hover:bg-peacock/90 text-xs font-semibold text-ivory disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              onClick={() => {
+                applyDraft();
+                toast.success(`Applied ${previewStats.tables} tables (${previewStats.seats} seats)`);
+              }}
+              className="aasan-press flex-1 bg-peacock text-ivory hover:bg-peacock/90"
             >
+              <Check className="size-3.5" />
               Apply ({previewStats.seats} seats)
-            </button>
+            </Button>
           </div>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="xs"
             onClick={() => setActiveStep("venue")}
-            className="w-full px-3 py-1.5 rounded border border-ink/20 bg-white hover:border-peacock text-xs font-medium text-ink cursor-pointer"
+            className="w-full"
           >
             Back to Venue
-          </button>
+          </Button>
         </div>
       </aside>
 
       {/* Canvas Preview */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <div className="h-9 shrink-0 border-b border-ink/10 px-4 flex items-center justify-between bg-white/60 text-xs text-ink/75">
+      <div className="aasan-float-panel flex-1 flex flex-col min-w-0 min-h-[380px] overflow-hidden">
+        <div className="h-9 shrink-0 border-b border-border px-4 flex items-center justify-between bg-card/70 text-xs text-muted-foreground">
           <span>
-            Preview: <strong>{previewStats.tables}</strong> tables ·{" "}
-            <strong>{previewStats.seats}</strong> seats
+            Preview: <strong className="text-ink">{previewStats.tables}</strong> tables ·{" "}
+            <strong className="text-ink">{previewStats.seats}</strong> seats
             {overlappingIds.size > 0 && (
               <span className="ml-2 text-rani font-medium">
                 ({overlappingIds.size} overlapping)
@@ -431,6 +545,7 @@ export function TablesStep() {
           selectedId={null}
           overlappingIds={overlappingIds}
           snapEnabled={true}
+          aisles={draft?.aisles}
           onSelect={() => {}}
           onUpdateObject={() => {}}
           onDropNewObject={() => {}}

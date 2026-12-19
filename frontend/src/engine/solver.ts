@@ -253,10 +253,17 @@ function scoreGroupAtTable(params: {
     score += rules.soft.vipStage * clamp01(1 - feat.minDistByType.stage / maxDist);
   }
 
-  // 3. Speaker noise penalty for seniors
-  if (group.hasSenior && feat.minDistByType.speaker !== undefined) {
+  // 3. Speaker noise penalty (seniors: weight 5, children: weight 2, everyone else: weight 1)
+  if (feat.minDistByType.speaker !== undefined) {
     const nearSpeaker = clamp01(1 - feat.minDistByType.speaker / 12);
-    score -= rules.soft.speakerNoise * nearSpeaker;
+    const allW = rules.soft.speakerNoiseAll ?? 0.33;
+    if (group.hasSenior) {
+      score -= rules.soft.speakerNoise * nearSpeaker;
+    } else if (group.hasChild) {
+      score -= Math.max(allW * 2, rules.soft.speakerNoise * 0.4) * nearSpeaker;
+    } else {
+      score -= allW * nearSpeaker;
+    }
   }
 
   // 4. Children away from bar
@@ -265,13 +272,35 @@ function scoreGroupAtTable(params: {
     score += rules.soft.childrenFromBar * farBar;
   }
 
-  // 5. Same side / friend group / split household closeness
+  // 5. Same side / friend group / cluster compactness across tables
   const existing = tableGroups.get(table.id) ?? [];
   for (const other of existing) {
     if (other.groupId === group.groupId) continue;
     if (other.side === group.side) score += rules.soft.sameSideAge * 0.3;
     if (group.friendGroup && other.friendGroup === group.friendGroup) {
       score += rules.soft.sameSideAge * 0.5;
+    }
+  }
+
+  const compactnessW = rules.soft.clusterCompactness ?? 0.67;
+  if (compactnessW > 0) {
+    let distSum = 0;
+    let distCount = 0;
+    for (const other of allGroups) {
+      if (other.groupId === group.groupId) continue;
+      const sameSide = other.side === group.side && group.side !== "both";
+      const sameFg = Boolean(group.friendGroup && other.friendGroup === group.friendGroup);
+      if (!sameSide && !sameFg) continue;
+      const otherTid = assignments[other.groupId];
+      const otherTable = otherTid ? tableMap.get(otherTid) : undefined;
+      if (otherTable) {
+        distSum += Math.hypot(table.x - otherTable.x, table.y - otherTable.y);
+        distCount++;
+      }
+    }
+    if (distCount > 0) {
+      const avgDist = distSum / distCount;
+      score += compactnessW * clamp01(1 - avgDist / maxDist);
     }
   }
 

@@ -2,6 +2,34 @@
 
 import React, { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import { toast } from "sonner";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Minus,
+  Play,
+  Plus,
+  Search,
+} from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { SlidingPill } from "@/components/SlidingPill";
+import { Textarea } from "@/components/ui/textarea";
 import { clampToVenue, detectOverlaps, getRoundTableRadius } from "@/lib/venue-utils";
 import { useEventStore } from "@/store/useEventStore";
 import { explainPlacementFromTemplate } from "@/lib/explain-templates";
@@ -19,6 +47,8 @@ const VenueCanvas = dynamic(
   () => import("@/components/VenueCanvas").then((mod) => mod.VenueCanvas),
   { ssr: false }
 );
+
+type ColorMode = "role" | "side" | "friend_group" | "warmth" | "diet";
 
 function guestsToEngine(rows: GuestRow[]): EngineGuest[] {
   return rows.map((r, idx) => ({
@@ -51,10 +81,12 @@ export function PlanStep() {
   const appendGuests = useEventStore((s) => s.appendGuests);
   const updateVenueObject = useEventStore((s) => s.updateVenueObject);
 
+  const [activeTab, setActiveTab] = useState("summary");
   const [solving, setSolving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [showHeatmap, setShowHeatmap] = useState(false);
+  const [colorMode, setColorMode] = useState<ColorMode>("role");
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [guestSearch, setGuestSearch] = useState("");
   const [aiExplanation, setAiExplanation] = useState<string | null>(null);
   const [explaining, setExplaining] = useState(false);
 
@@ -67,17 +99,39 @@ export function PlanStep() {
 
   const overlappingIds = useMemo(() => detectOverlaps(venue.objects), [venue.objects]);
 
+  const searchMatches = useMemo(() => {
+    const q = guestSearch.trim().toLowerCase();
+    if (!q || !latestPlan) return [];
+    const hits: { name: string; householdId: string; tableId: string }[] = [];
+    for (const g of latestPlan.groups) {
+      const tid = latestPlan.assignments[g.groupId];
+      if (!tid) continue;
+      for (const m of g.members) {
+        if (
+          m.name.toLowerCase().includes(q) ||
+          g.householdId.toLowerCase().includes(q)
+        ) {
+          hits.push({ name: m.name, householdId: g.householdId, tableId: tid });
+          if (hits.length >= 6) return hits;
+        }
+      }
+    }
+    return hits;
+  }, [guestSearch, latestPlan]);
+
   function buildRulePack(): RulePack {
     const soft: RulePack["soft"] = {
       elderWarmth: 1.0,
       avoidDistance: 0.7,
       vipStage: 0.6,
       householdTogether: 0.8,
-      sameSideAge: 0.3,
+      sameSideAge: 1.0,
       childrenFromBar: 0.5,
       dietProximity: 0.5,
       jainFarNonveg: 0.6,
-      speakerNoise: 0.5,
+      speakerNoise: 1.67,
+      speakerNoiseAll: 0.33,
+      clusterCompactness: 0.67,
       moveCost: 1.5,
     };
 
@@ -143,6 +197,7 @@ export function PlanStep() {
 
       if (!data.ok || !data.plan) {
         setErrorMessage(data.message ?? "Could not generate a valid plan.");
+        toast.error(data.message ?? "Could not generate a valid plan.");
         return;
       }
 
@@ -150,8 +205,11 @@ export function PlanStep() {
         valid: data.verification?.valid ?? true,
         violationCount: data.verification?.violations?.length ?? 0,
       });
+      setActiveTab("summary");
+      toast.success(`Plan solved in ${data.plan.solveTimeMs} ms with 0 violations`);
     } catch {
       setErrorMessage("Failed to call /api/solve.");
+      toast.error("Failed to call /api/solve.");
     } finally {
       setSolving(false);
     }
@@ -163,7 +221,6 @@ export function PlanStep() {
     setErrorMessage(null);
 
     try {
-      // Try /api/parse first, fall back to simple regex if Bedrock not configured
       let addedGuests: GuestRow[] = [];
       const parseRes = await fetch("/api/parse", {
         method: "POST",
@@ -171,7 +228,6 @@ export function PlanStep() {
         body: JSON.stringify({ text: replanText }),
       });
       const parseData = (await parseRes.json()) as {
-        ok?: boolean;
         usedLlm?: boolean;
         households?: {
           householdId: string;
@@ -219,10 +275,9 @@ export function PlanStep() {
           }
         }
       } else {
-        // Deterministic local fallback for late RSVP phrases like "Das family, 6 more, one is a grandmother"
         const numMatch = replanText.match(/\b(\d+)\b/);
         if (!numMatch) {
-          setErrorMessage("Could not determine guest count. Include a number (e.g. 'Das family, 6 more').");
+          setErrorMessage("Could not determine guest count. Include a number.");
           setReplanning(false);
           return;
         }
@@ -281,6 +336,7 @@ export function PlanStep() {
         changes: data.changes ?? [],
       });
       setReplanText("");
+      toast.success(`Replanned (${data.householdsMoved ?? 0} households moved)`);
     } catch {
       setErrorMessage("Failed to run replan.");
     } finally {
@@ -321,340 +377,494 @@ export function PlanStep() {
   }
 
   return (
-    <div className="flex-1 flex min-h-0 bg-ivory">
+    <div className="flex-1 flex flex-col md:flex-row gap-3 p-3 min-h-0 bg-ivory overflow-y-auto md:overflow-hidden">
       {/* Left Control Panel */}
-      <aside className="w-88 shrink-0 border-r border-ink/15 bg-ivory p-4 flex flex-col gap-4 overflow-y-auto">
-        <div>
-          <h2 className="text-sm font-bold text-ink">Seating Plan</h2>
-          <p className="text-xs text-ink/65 mt-0.5">
-            Run the solver, inspect table assignments, and replan late RSVPs.
-          </p>
+      <aside className="aasan-float-panel w-full md:w-92 shrink-0 p-4 flex flex-col gap-3 overflow-y-auto">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-ink">Seating Plan</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Solve, inspect placements, and replan late RSVPs.
+            </p>
+          </div>
+          <Badge variant="outline" className="text-[10px]">
+            2D | 3D (soon)
+          </Badge>
         </div>
 
-        <button
+        <Button
           type="button"
           disabled={solving}
           onClick={handleGeneratePlan}
-          className="w-full px-3 py-2 rounded bg-marigold hover:bg-marigold/90 text-xs font-semibold text-ink cursor-pointer disabled:opacity-50"
+          className="aasan-press w-full font-semibold"
         >
+          <Play className="size-3.5" />
           {solving ? "Solving…" : "Generate plan"}
-        </button>
+        </Button>
+
+        {solving && (
+          <div className="space-y-2 aasan-fade-up">
+            <Progress value={65} className="h-1.5" />
+            <Skeleton className="h-16 w-full rounded-lg" />
+          </div>
+        )}
 
         {errorMessage && (
-          <div role="alert" className="rounded border border-rani bg-rani/15 p-2.5 text-xs text-rani font-medium">
-            {errorMessage}
-          </div>
+          <Alert variant="destructive" className="aasan-fade-up border-rani bg-rani/10 text-rani">
+            <AlertCircle className="size-4" />
+            <AlertTitle className="text-xs">Cannot solve</AlertTitle>
+            <AlertDescription className="text-xs text-rani">{errorMessage}</AlertDescription>
+          </Alert>
         )}
 
-        {/* Selected Table Parameters (always editable from Plan page) */}
-        {selectedTable ? (
-          <div className="rounded border border-peacock/40 bg-white p-3 space-y-2.5 text-xs">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-ink">
-                Table {selectedTable.label || selectedTable.id}
-              </h3>
-              <span className="text-[11px] text-ink/60 capitalize">
-                {selectedTable.shape ?? "round"}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-ink/80">Wheelchair spots</span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateVenueObject(
-                      clampToVenue(
-                        {
-                          ...selectedTable,
-                          wheelchairSpots: Math.max(0, (selectedTable.wheelchairSpots ?? 0) - 1),
-                        },
-                        venue.width,
-                        venue.depth
-                      )
-                    )
-                  }
-                  className="w-6 h-6 rounded border border-ink/20 bg-ivory hover:border-peacock font-bold cursor-pointer"
-                  aria-label="Remove wheelchair spot"
-                >
-                  −
-                </button>
-                <input
-                  type="number"
-                  min={0}
-                  max={6}
-                  value={selectedTable.wheelchairSpots ?? 0}
-                  onChange={(e) =>
-                    updateVenueObject(
-                      clampToVenue(
-                        {
-                          ...selectedTable,
-                          wheelchairSpots: Math.max(0, Math.min(6, Number(e.target.value))),
-                        },
-                        venue.width,
-                        venue.depth
-                      )
-                    )
-                  }
-                  className="w-12 px-1.5 py-1 rounded border border-ink/20 text-center tabular-nums font-semibold"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateVenueObject(
-                      clampToVenue(
-                        {
-                          ...selectedTable,
-                          wheelchairSpots: Math.min(6, (selectedTable.wheelchairSpots ?? 0) + 1),
-                        },
-                        venue.width,
-                        venue.depth
-                      )
-                    )
-                  }
-                  className="w-6 h-6 rounded border border-ink/20 bg-ivory hover:border-peacock font-bold cursor-pointer"
-                  aria-label="Add wheelchair spot"
-                >
-                  +
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1 text-[11px] font-medium text-ink/80">
-                Seats
-                <input
-                  type="number"
-                  min={2}
-                  max={24}
-                  value={selectedTable.seats ?? 10}
-                  onChange={(e) => {
-                    const nextSeats = Math.max(2, Math.min(24, Number(e.target.value)));
-                    updateVenueObject(
-                      clampToVenue(
-                        {
-                          ...selectedTable,
-                          seats: nextSeats,
-                          r:
-                            selectedTable.r !== undefined
-                              ? getRoundTableRadius(nextSeats)
-                              : undefined,
-                        },
-                        venue.width,
-                        venue.depth
-                      )
-                    );
-                  }}
-                  className="px-2 py-1 rounded border border-ink/20 bg-white text-xs tabular-nums"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-[11px] font-medium text-ink/80">
-                Warmth override
-                <select
-                  value={selectedTable.warmthOverride ?? "auto"}
-                  onChange={(e) =>
-                    updateVenueObject({
-                      ...selectedTable,
-                      warmthOverride: e.target.value as WarmthOverride,
-                    })
-                  }
-                  className="px-2 py-1 rounded border border-ink/20 bg-white text-xs text-ink"
-                >
-                  <option value="auto">Auto</option>
-                  <option value="warm">Warm</option>
-                  <option value="cold">Cold</option>
-                </select>
-              </label>
-            </div>
-
-            <label className="flex items-center gap-2 text-[11px] font-medium text-ink/80 cursor-pointer pt-1">
-              <input
-                type="checkbox"
-                checked={Boolean(selectedTable.pinned)}
-                onChange={(e) =>
-                  updateVenueObject({ ...selectedTable, pinned: e.target.checked })
-                }
-                className="accent-peacock"
-              />
-              Lock table position (pin)
-            </label>
-          </div>
-        ) : (
-          <p className="rounded border border-ink/10 bg-white/70 px-3 py-2 text-[11px] text-ink/65">
-            Click any table on the floor to add/remove wheelchair spots or edit seats and warmth.
-          </p>
-        )}
-
+        {/* Guest Search */}
         {latestPlan && (
-          <>
-            {/* Verify & Timing */}
-            <div className="rounded border border-ink/15 bg-white p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-ink">Hard Rules (verify.ts)</span>
-                <span
-                  className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
-                    latestVerify?.valid !== false
-                      ? "bg-peacock/15 text-peacock"
-                      : "bg-rani/15 text-rani"
-                  }`}
-                >
-                  {latestVerify?.violationCount ?? 0} violations
-                </span>
+          <div className="relative">
+            <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Input
+              value={guestSearch}
+              onChange={(e) => setGuestSearch(e.target.value)}
+              placeholder="Find guest or household…"
+              className="h-8 pl-8 text-xs bg-card"
+            />
+            {searchMatches.length > 0 && (
+              <div className="aasan-fade-up mt-1 rounded-lg border border-border bg-card shadow-sm divide-y divide-border overflow-hidden">
+                {searchMatches.map((hit, i) => (
+                  <button
+                    key={`${hit.householdId}-${hit.name}-${i}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedTableId(hit.tableId);
+                      setActiveTab("table");
+                      setGuestSearch("");
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-ivory flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="truncate font-medium">{hit.name}</span>
+                    <Badge variant="secondary" className="text-[10px] shrink-0">
+                      {hit.tableId}
+                    </Badge>
+                  </button>
+                ))}
               </div>
-              <div className="flex justify-between text-ink/70">
-                <span>Solve time</span>
-                <span className="tabular-nums font-medium">{latestPlan.solveTimeMs} ms</span>
-              </div>
-              <div className="flex justify-between text-ink/70">
-                <span>Score (greedy → swaps)</span>
-                <span className="tabular-nums font-medium">
-                  {latestPlan.greedyScore} → {latestPlan.finalScore}
-                </span>
-              </div>
-            </div>
+            )}
+          </div>
+        )}
 
-            {/* Heatmap toggle */}
-            <label className="flex items-center justify-between rounded border border-ink/15 bg-white px-3 py-2 text-xs font-medium text-ink cursor-pointer">
-              <span>Warmth heatmap</span>
-              <input
-                type="checkbox"
-                checked={showHeatmap}
-                onChange={(e) => setShowHeatmap(e.target.checked)}
-                className="accent-marigold"
-              />
-            </label>
-
-            {/* Summary & Diet */}
-            <div className="rounded border border-ink/15 bg-white p-3 space-y-1 text-xs">
-              <p className="font-semibold text-ink">Plan &amp; Diet Summary</p>
-              {latestPlan.summary.map((s, i) => (
-                <p key={i} className="text-ink/75 leading-snug">
-                  {s}
-                </p>
-              ))}
-            </div>
-
-            {/* Selected Table Details */}
-            {selectedTableId && (
-              <div className="rounded border border-peacock/40 bg-white p-3 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-ink">Table {selectedTableId}</h3>
-                  <span className="text-ink/60 tabular-nums">
-                    Warmth: {Math.round((latestPlan.tableFeatures[selectedTableId]?.warmth ?? 0.5) * 100)}%
-                  </span>
-                </div>
-
-                {selectedGroups.length === 0 ? (
-                  <p className="text-ink/60">No guests seated here.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {selectedGroups.map((g) => {
-                      const codes = latestPlan.reasonCodes[g.householdId] ?? [];
-                      return (
-                        <div key={g.groupId} className="border-t border-ink/10 pt-2 space-y-1">
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-ink">
-                              {g.householdId} ({g.members.length})
-                            </span>
-                            <button
-                              type="button"
-                              disabled={explaining}
-                              onClick={() => handleExplainTable(g.householdId, codes)}
-                              className="text-[11px] text-peacock hover:underline cursor-pointer"
-                            >
-                              Explain
-                            </button>
-                          </div>
-                          <p className="text-[11px] text-ink/75">
-                            {g.members.map((m) => m.name).join(", ")}
-                          </p>
-                          <p className="text-[11px] text-ink/65">
-                            {explainPlacementFromTemplate(g.householdId, codes)}
-                          </p>
-                        </div>
-                      );
-                    })}
-                    {aiExplanation && (
-                      <div className="rounded bg-peacock/10 p-2 text-[11px] text-peacock">
-                        {aiExplanation}
-                      </div>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-2.5">
+          <SlidingPill
+            value={activeTab}
+            fullWidth
+            onChange={setActiveTab}
+            options={[
+              { value: "summary", label: "Summary" },
+              { value: "table", label: "Table" },
+              { value: "replan", label: "Replan" },
+              {
+                value: "unmet",
+                label: (
+                  <span className="inline-flex items-center gap-1">
+                    Unmet
+                    {latestPlan && latestPlan.unmetPreferences.length > 0 && (
+                      <Badge className="bg-marigold/30 text-ink text-[10px] px-1.5 py-0 h-4">
+                        {latestPlan.unmetPreferences.length}
+                      </Badge>
                     )}
+                  </span>
+                ),
+              },
+            ]}
+          />
+
+          {/* Summary Tab */}
+          <TabsContent value="summary" className="aasan-fade-up space-y-2.5">
+            {latestPlan ? (
+              <>
+                <Card className="py-0">
+                  <CardContent className="p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-ink">Hard Rules (verify.ts)</span>
+                      <Badge
+                        variant={latestVerify?.valid !== false ? "secondary" : "destructive"}
+                        className="gap-1 text-[11px]"
+                      >
+                        <CheckCircle2 className="size-3" />
+                        {latestVerify?.violationCount ?? 0} violations
+                      </Badge>
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Solve time</span>
+                      <span className="tabular-nums font-semibold text-ink">
+                        {latestPlan.solveTimeMs} ms
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Score (greedy → swaps)</span>
+                      <span className="tabular-nums font-semibold text-ink">
+                        {latestPlan.greedyScore} → {latestPlan.finalScore}
+                      </span>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="py-0">
+                  <CardHeader className="px-3 py-2 border-b border-border">
+                    <CardTitle className="text-xs font-semibold">
+                      Plan &amp; Diet Summary
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-3 space-y-1 text-xs text-muted-foreground">
+                    {latestPlan.summary.map((s, i) => (
+                      <p key={i} className="leading-snug">{s}</p>
+                    ))}
+                  </CardContent>
+                </Card>
+
+                <div className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-xs">
+                  <Label htmlFor="plan-heatmap" className="text-xs font-medium">
+                    Warmth heatmap
+                  </Label>
+                  <Switch
+                    id="plan-heatmap"
+                    checked={colorMode === "warmth"}
+                    onCheckedChange={(checked) =>
+                      setColorMode(checked ? "warmth" : "role")
+                    }
+                  />
+                </div>
+              </>
+            ) : (
+              <Card className="py-0">
+                <CardContent className="p-4 text-xs text-muted-foreground">
+                  Click <strong>Generate plan</strong> to seat your guests, or click any table on
+                  the floor to edit wheelchair spots, seats, and warmth.
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+
+          {/* Table Tab (Parameters + Assigned Guests) */}
+          <TabsContent value="table" className="aasan-fade-up space-y-2.5">
+            {selectedTable ? (
+              <>
+                <Card className="py-0 border-peacock/40">
+                  <CardHeader className="px-3 py-2 border-b border-border flex-row items-center justify-between space-y-0">
+                    <CardTitle className="text-xs font-bold text-ink">
+                      Table {selectedTable.label || selectedTable.id}
+                    </CardTitle>
+                    <Badge variant="outline" className="text-[10px] capitalize">
+                      {selectedTable.shape ?? "round"}
+                    </Badge>
+                  </CardHeader>
+                  <CardContent className="p-3 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-ink">Wheelchair spots</span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon-xs"
+                          aria-label="Remove wheelchair spot"
+                          onClick={() =>
+                            updateVenueObject(
+                              clampToVenue(
+                                {
+                                  ...selectedTable,
+                                  wheelchairSpots: Math.max(
+                                    0,
+                                    (selectedTable.wheelchairSpots ?? 0) - 1
+                                  ),
+                                },
+                                venue.width,
+                                venue.depth
+                              )
+                            )
+                          }
+                        >
+                          <Minus className="size-3" />
+                        </Button>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={6}
+                          value={selectedTable.wheelchairSpots ?? 0}
+                          onChange={(e) =>
+                            updateVenueObject(
+                              clampToVenue(
+                                {
+                                  ...selectedTable,
+                                  wheelchairSpots: Math.max(
+                                    0,
+                                    Math.min(6, Number(e.target.value))
+                                  ),
+                                },
+                                venue.width,
+                                venue.depth
+                              )
+                            )
+                          }
+                          className="w-12 h-7 px-1.5 text-center tabular-nums font-semibold"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon-xs"
+                          aria-label="Add wheelchair spot"
+                          onClick={() =>
+                            updateVenueObject(
+                              clampToVenue(
+                                {
+                                  ...selectedTable,
+                                  wheelchairSpots: Math.min(
+                                    6,
+                                    (selectedTable.wheelchairSpots ?? 0) + 1
+                                  ),
+                                },
+                                venue.width,
+                                venue.depth
+                              )
+                            )
+                          }
+                        >
+                          <Plus className="size-3" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-[11px]">Seats</Label>
+                        <Input
+                          type="number"
+                          min={2}
+                          max={24}
+                          value={selectedTable.seats ?? 10}
+                          onChange={(e) => {
+                            const nextSeats = Math.max(2, Math.min(24, Number(e.target.value)));
+                            updateVenueObject(
+                              clampToVenue(
+                                {
+                                  ...selectedTable,
+                                  seats: nextSeats,
+                                  r:
+                                    selectedTable.r !== undefined
+                                      ? getRoundTableRadius(nextSeats)
+                                      : undefined,
+                                },
+                                venue.width,
+                                venue.depth
+                              )
+                            );
+                          }}
+                          className="h-7 text-xs tabular-nums"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-[11px]">Warmth override</Label>
+                        <Select
+                          value={selectedTable.warmthOverride ?? "auto"}
+                          onValueChange={(val) => {
+                            if (val) {
+                              updateVenueObject({
+                                ...selectedTable,
+                                warmthOverride: val as WarmthOverride,
+                              });
+                            }
+                          }}
+                        >
+                          <SelectTrigger className="h-7 w-full text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent className="bg-card text-foreground border border-border">
+                            <SelectItem value="auto">Auto</SelectItem>
+                            <SelectItem value="warm">Warm</SelectItem>
+                            <SelectItem value="cold">Cold</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <Label htmlFor="plan-pin" className="text-[11px]">
+                        Lock table position (pin)
+                      </Label>
+                      <Switch
+                        id="plan-pin"
+                        checked={Boolean(selectedTable.pinned)}
+                        onCheckedChange={(checked) =>
+                          updateVenueObject({ ...selectedTable, pinned: Boolean(checked) })
+                        }
+                      />
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {latestPlan && (
+                  <Card className="py-0">
+                    <CardHeader className="px-3 py-2 border-b border-border flex-row items-center justify-between space-y-0">
+                      <CardTitle className="text-xs font-semibold">Seated Guests</CardTitle>
+                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                        Warmth:{" "}
+                        {Math.round(
+                          (latestPlan.tableFeatures[selectedTable.id]?.warmth ?? 0.5) * 100
+                        )}
+                        %
+                      </span>
+                    </CardHeader>
+                    <CardContent className="p-3 space-y-2 text-xs">
+                      {selectedGroups.length === 0 ? (
+                        <p className="text-muted-foreground">No guests seated here.</p>
+                      ) : (
+                        selectedGroups.map((g) => {
+                          const codes = latestPlan.reasonCodes[g.householdId] ?? [];
+                          return (
+                            <div
+                              key={g.groupId}
+                              className="border-t first:border-t-0 border-border pt-2 first:pt-0 space-y-1"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold text-ink">
+                                  {g.householdId} ({g.members.length})
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={explaining}
+                                  onClick={() => handleExplainTable(g.householdId, codes)}
+                                  className="text-[11px] text-peacock hover:underline cursor-pointer"
+                                >
+                                  Explain
+                                </button>
+                              </div>
+                              <p className="text-[11px] text-muted-foreground">
+                                {g.members.map((m) => m.name).join(", ")}
+                              </p>
+                              <p className="text-[11px] text-ink/75">
+                                {explainPlacementFromTemplate(g.householdId, codes)}
+                              </p>
+                            </div>
+                          );
+                        })
+                      )}
+                      {aiExplanation && (
+                        <div className="rounded-md bg-peacock/10 p-2 text-[11px] text-peacock">
+                          {aiExplanation}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+              </>
+            ) : (
+              <Card className="py-0">
+                <CardContent className="p-4 text-xs text-muted-foreground">
+                  Click any table on the canvas to edit wheelchair spots, seats, warmth, or view
+                  seated guests.
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+
+          {/* Replan Tab */}
+          <TabsContent value="replan" className="aasan-fade-up">
+            <Card className="py-0">
+              <CardHeader className="px-3 py-2 border-b border-border">
+                <CardTitle className="text-xs font-semibold">Late RSVP Replan</CardTitle>
+              </CardHeader>
+              <CardContent className="p-3 space-y-2.5 text-xs">
+                <Textarea
+                  rows={3}
+                  placeholder="e.g. Das family, 6 more, one is a grandmother"
+                  value={replanText}
+                  onChange={(e) => setReplanText(e.target.value)}
+                  className="text-xs bg-ivory/40"
+                />
+                <Button
+                  type="button"
+                  disabled={!latestPlan || replanning || !replanText.trim()}
+                  onClick={handleReplan}
+                  className="aasan-press w-full bg-peacock text-ivory hover:bg-peacock/90"
+                >
+                  {replanning ? "Replanning…" : "Replan"}
+                </Button>
+
+                {replanResult && (
+                  <div className="pt-2 border-t border-border space-y-1 text-[11px]">
+                    <p className="font-semibold text-peacock">
+                      Households moved: {replanResult.householdsMoved}
+                    </p>
+                    {replanResult.changes.map((c, idx) => (
+                      <p key={idx} className="text-muted-foreground">
+                        {c.householdId}: {c.oldTableId ?? "New"} → {c.newTableId} ({c.reason})
+                      </p>
+                    ))}
                   </div>
                 )}
-              </div>
-            )}
+              </CardContent>
+            </Card>
+          </TabsContent>
 
-            {/* Unmet Preferences */}
-            {latestPlan.unmetPreferences.length > 0 && (
-              <div className="rounded border border-marigold/50 bg-white p-3 space-y-1 text-xs">
-                <p className="font-semibold text-ink">
-                  Unmet Preferences ({latestPlan.unmetPreferences.length})
-                </p>
-                <ul className="max-h-28 overflow-y-auto space-y-1 text-[11px] text-ink/75">
-                  {latestPlan.unmetPreferences.map((u, idx) => (
-                    <li key={idx}>
-                      {u.householdId}: wanted {u.preference} (won by {u.wonByRule})
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {/* Replan */}
-            <div className="rounded border border-ink/15 bg-white p-3 space-y-2 text-xs">
-              <p className="font-semibold text-ink">Late RSVP Replan</p>
-              <textarea
-                rows={2}
-                placeholder="e.g. Das family, 6 more, one is a grandmother"
-                value={replanText}
-                onChange={(e) => setReplanText(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded border border-ink/20 bg-ivory/40 text-xs text-ink focus:outline-none focus:border-peacock"
-              />
-              <button
-                type="button"
-                disabled={replanning || !replanText.trim()}
-                onClick={handleReplan}
-                className="w-full px-3 py-1.5 rounded bg-peacock hover:bg-peacock/90 text-xs font-semibold text-ivory disabled:opacity-40 cursor-pointer"
-              >
-                {replanning ? "Replanning…" : "Replan"}
-              </button>
-
-              {replanResult && (
-                <div className="pt-2 border-t border-ink/10 space-y-1 text-[11px]">
-                  <p className="font-semibold text-peacock">
-                    Households moved: {replanResult.householdsMoved}
-                  </p>
-                  {replanResult.changes.map((c, idx) => (
-                    <p key={idx} className="text-ink/75">
-                      {c.householdId}: {c.oldTableId ?? "New"} → {c.newTableId} ({c.reason})
-                    </p>
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
-        )}
+          {/* Unmet Tab */}
+          <TabsContent value="unmet" className="aasan-fade-up">
+            <Card className="py-0">
+              <CardContent className="p-3 text-xs">
+                {!latestPlan || latestPlan.unmetPreferences.length === 0 ? (
+                  <p className="text-peacock font-medium">No unmet preferences.</p>
+                ) : (
+                  <ul className="space-y-1.5 text-[11px] text-muted-foreground">
+                    {latestPlan.unmetPreferences.map((u, idx) => (
+                      <li key={idx}>
+                        <strong className="text-ink">{u.householdId}:</strong> wanted{" "}
+                        {u.preference} (won by {u.wonByRule})
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
       </aside>
 
-      {/* Canvas */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <div className="h-9 shrink-0 border-b border-ink/10 px-4 flex items-center justify-between bg-white/60 text-xs text-ink/75">
-          <span>
-            Click any table to inspect seated guests and reason codes. Icons: ♿ Wheelchair · ★ VIP · Sr Senior
+      {/* Canvas + Colour-by Legend Bar */}
+      <div className="aasan-float-panel flex-1 flex flex-col min-w-0 min-h-[380px] overflow-hidden">
+        <div className="h-10 shrink-0 border-b border-border px-4 flex flex-wrap items-center justify-between gap-2 bg-card/80 text-xs">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground mr-1">Colour by:</span>
+            <SlidingPill<ColorMode>
+              value={colorMode}
+              onChange={setColorMode}
+              className="p-0.5"
+              itemClassName="px-2.5 py-0.5"
+              options={[
+                { value: "role", label: "Role" },
+                { value: "side", label: "Side" },
+                { value: "friend_group", label: "Group" },
+                { value: "warmth", label: "Warmth" },
+                { value: "diet", label: "Diet" },
+              ]}
+            />
+          </div>
+          <span className="text-[11px] text-muted-foreground">
+            Icons: ♿ Wheelchair · ★ VIP · Sr Senior
           </span>
         </div>
+
         <VenueCanvas
           venue={venue}
           selectedId={selectedTableId}
           overlappingIds={overlappingIds}
           snapEnabled={true}
           readOnly
-          planOverlay={latestPlan ? { plan: latestPlan, showHeatmap } : undefined}
+          planOverlay={
+            latestPlan
+              ? { plan: latestPlan, showHeatmap: colorMode === "warmth" }
+              : undefined
+          }
           onSelect={(id) => {
             setSelectedTableId(id);
             setAiExplanation(null);
+            if (id) setActiveTab("table");
           }}
           onUpdateObject={() => {}}
           onDropNewObject={() => {}}

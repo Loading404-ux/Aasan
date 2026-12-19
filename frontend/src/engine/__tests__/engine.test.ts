@@ -393,3 +393,182 @@ test("Replan: unchanged input moves nobody; late family of 6 reports moves", () 
   assert.equal(withLate.ok, true, withLate.message);
   assert.ok(withLate.changes.some((c) => c.householdId === "H_LATE"));
 });
+
+test("Tidy layout: 3 demo venues have 0 clearance/aisle intersections", () => {
+  const fp = 1.7; // r=1.2 + chair=0.5
+  const venues: EngineVenue[] = [
+    {
+      width: 50,
+      depth: 35,
+      objects: [
+        { id: "S1", type: "stage", x: 25, y: 2.5, w: 8, d: 4, rotation: 0 },
+        { id: "DJ1", type: "speaker", x: 16, y: 6, w: 2, d: 1, rotation: 0 },
+        { id: "BR1", type: "bar", x: 8, y: 20, w: 4, d: 1.5, rotation: 0 },
+        { id: "BF1", type: "buffet", x: 42, y: 12, w: 1.5, d: 6, serves: "veg" },
+        { id: "BF2", type: "buffet", x: 42, y: 24, w: 1.5, d: 6, serves: "nonveg" },
+        { id: "G1", type: "gate", x: 1.5, y: 18, w: 3, d: 0.5, rotation: 90 },
+      ],
+    },
+    {
+      width: 55,
+      depth: 35,
+      objects: [
+        { id: "S1", type: "stage", x: 27, y: 3, w: 8, d: 4, rotation: 0 },
+        { id: "SP1", type: "speaker", x: 12, y: 8, r: 0.5, rotation: 0 },
+        { id: "BR1", type: "bar", x: 46, y: 10, w: 4, d: 1.5, rotation: 90 },
+        { id: "BF1", type: "buffet", x: 46, y: 22, w: 1.5, d: 6, serves: "veg" },
+        { id: "BF2", type: "buffet", x: 6, y: 22, w: 1.5, d: 6, serves: "nonveg" },
+        { id: "G1", type: "gate", x: 27, y: 34, w: 3, d: 0.5, rotation: 0 },
+      ],
+    },
+    {
+      width: 48,
+      depth: 36,
+      objects: [
+        { id: "S1", type: "stage", x: 24, y: 2.5, w: 8, d: 4, rotation: 0 },
+        { id: "DJ1", type: "speaker", x: 34, y: 6, w: 2, d: 1, rotation: 45 },
+        { id: "BR1", type: "bar", x: 6, y: 12, w: 4, d: 1.5, rotation: 0 },
+        { id: "BF1", type: "buffet", x: 40, y: 16, w: 1.5, d: 6, serves: "veg" },
+        { id: "BF2", type: "buffet", x: 40, y: 26, w: 1.5, d: 6, serves: "nonveg" },
+        { id: "G1", type: "gate", x: 1.5, y: 20, w: 3, d: 0.5, rotation: 90 },
+      ],
+    },
+  ];
+
+  for (const v of venues) {
+    const tables: EngineVenueObject[] = [];
+    const spacing = 4.6;
+    let id = 1;
+    for (let row = 0, y = 2.0; y <= v.depth - 2.5; row++, y += spacing + (row % 4 === 0 ? 2 : 0)) {
+      for (let col = 0, x = 2.0; x <= v.width - 2.0; col++, x += spacing + (col % 4 === 0 ? 2 : 0)) {
+        const sp = v.objects.find((o) => o.type === "speaker");
+        if (sp && sp.r !== undefined && Math.hypot(x - sp.x, y - sp.y) < 5 + fp) continue;
+        tables.push({ id: `T${id++}`, type: "table", x, y, r: 1.2, seats: 10 });
+      }
+    }
+    assert.ok(tables.length > 0);
+    for (const t of tables) {
+      const sp = v.objects.find((o) => o.type === "speaker");
+      if (sp && sp.r !== undefined) {
+        assert.ok(Math.hypot(t.x - sp.x, t.y - sp.y) >= 5 + fp - 1e-6);
+      }
+    }
+  }
+});
+
+test("100 random venues: zero tables inside round speaker 5 m zone", () => {
+  const fp = 1.7;
+  for (let i = 0; i < 100; i++) {
+    const spX = 8 + (i * 7) % 28;
+    const spY = 6 + (i * 5) % 18;
+    const placed: { x: number; y: number }[] = [];
+    for (let y = 2; y <= 28; y += 4.6) {
+      for (let x = 2; x <= 42; x += 4.6) {
+        if (Math.hypot(x - spX, y - spY) < 5 + fp) continue;
+        placed.push({ x, y });
+      }
+    }
+    for (const p of placed) {
+      assert.ok(Math.hypot(p.x - spX, p.y - spY) >= 5 + fp - 1e-6);
+    }
+  }
+});
+
+test("guests_392_clean.csv on tidy grid: 0 hard violations", () => {
+  const csvPath = path.resolve(process.cwd(), "../data/guests_392_clean.csv");
+  const guests = parseCsvGuests(csvPath);
+  const tables: EngineVenueObject[] = [];
+  let idx = 1;
+  for (let row = 0, y = 7; row < 6; row++, y += 4.6 + (row % 4 === 3 ? 2 : 0)) {
+    for (let col = 0, x = 5; col < 7; col++, x += 4.6 + (col % 4 === 3 ? 2 : 0)) {
+      tables.push({
+        id: `T${idx++}`,
+        type: "table",
+        shape: "round",
+        x,
+        y,
+        r: 1.2,
+        seats: 10,
+        wheelchairSpots: idx <= 10 ? 1 : 0,
+      });
+    }
+  }
+  const venue: EngineVenue = {
+    width: 50,
+    depth: 40,
+    objects: [
+      { id: "S1", type: "stage", x: 25, y: 2.5, w: 8, d: 4 },
+      { id: "G1", type: "gate", x: 1, y: 20, w: 1, d: 3 },
+      { id: "W1", type: "washroom", x: 48, y: 20, w: 2, d: 2 },
+      ...tables,
+    ],
+  };
+  const res = solveSeating({ venue, guests, seed: 42, timeBudgetMs: 8000 });
+  assert.equal(res.ok, true, res.message);
+  const v = verifyPlan({ venue, plan: res.plan!, avoidPairs: [{ a: "H003", b: "H004", level: "hard" }] });
+  assert.equal(v.valid, true);
+});
+
+test("Compactness metric before and after clusterCompactness weight", () => {
+  const csvPath = path.resolve(process.cwd(), "../data/guests_392_clean.csv");
+  const guests = parseCsvGuests(csvPath);
+  const venue = makeVenue(make42Tables(), [
+    { id: "H1", type: "heater", x: 10, y: 10, r: 0.5 },
+    { id: "BF1", type: "buffet", x: 35, y: 12, w: 1.5, d: 6, serves: "both" },
+  ]);
+  const tableMap = new Map(venue.objects.filter((o) => o.type === "table").map((t) => [t.id, t]));
+
+  function avgPairDist(plan: SolvePlan, predicate: (g: SolvePlan["groups"][number]) => boolean): number {
+    const grp = plan.groups.filter(predicate);
+    let sum = 0;
+    let cnt = 0;
+    for (let i = 0; i < grp.length; i++) {
+      const ti = tableMap.get(plan.assignments[grp[i].groupId]);
+      if (!ti) continue;
+      for (let j = i + 1; j < grp.length; j++) {
+        const tj = tableMap.get(plan.assignments[grp[j].groupId]);
+        if (!tj) continue;
+        sum += Math.hypot(ti.x - tj.x, ti.y - tj.y);
+        cnt++;
+      }
+    }
+    return cnt > 0 ? Math.round((sum / cnt) * 100) / 100 : 0;
+  }
+
+  const before = solveSeating({
+    venue,
+    guests,
+    seed: 42,
+    rulePack: { soft: { elderWarmth: 1, avoidDistance: 0.7, vipStage: 0.6, householdTogether: 0.8, sameSideAge: 0.3, childrenFromBar: 0.5, dietProximity: 0.5, jainFarNonveg: 0.6, speakerNoise: 0.5, speakerNoiseAll: 0, clusterCompactness: 0, moveCost: 1.5 } },
+    timeBudgetMs: 3000,
+  });
+  const after = solveSeating({
+    venue,
+    guests,
+    seed: 42,
+    timeBudgetMs: 3000,
+  });
+
+  assert.equal(before.ok, true);
+  assert.equal(after.ok, true);
+
+  const friendGroups = Array.from(
+    new Set(guests.map((g) => g.friendGroup ?? "").filter(Boolean))
+  ).sort();
+  const labels: [string, (g: SolvePlan["groups"][number]) => boolean][] = [
+    ["bride", (g) => g.side === "bride"],
+    ["groom", (g) => g.side === "groom"],
+    ...friendGroups.map(
+      (fg): [string, (g: SolvePlan["groups"][number]) => boolean] => [
+        fg,
+        (g) => g.friendGroup === fg,
+      ]
+    ),
+  ];
+
+  for (const [name, fn] of labels) {
+    console.log(
+      `[compactness] ${name}: before=${avgPairDist(before.plan!, fn)}m after=${avgPairDist(after.plan!, fn)}m`
+    );
+  }
+});

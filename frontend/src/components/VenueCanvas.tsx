@@ -2,6 +2,14 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Grid3x3,
+  Maximize2,
+  Redo2,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import {
   Circle,
   Group,
   Layer,
@@ -12,8 +20,15 @@ import {
   Transformer,
 } from "react-konva";
 import type Konva from "konva";
+import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { PaletteItem, VenueData, VenueObject } from "@/types/venue";
 import type { SolvePlan } from "@/engine/models";
+import type { MainAisle } from "@/lib/table-layout";
 import { clampToVenue, getRoundTableRadius, snapToGrid } from "@/lib/venue-utils";
 
 interface VenueCanvasProps {
@@ -22,6 +37,7 @@ interface VenueCanvasProps {
   overlappingIds: Set<string>;
   snapEnabled: boolean;
   readOnly?: boolean;
+  aisles?: MainAisle[];
   planOverlay?: {
     plan: SolvePlan;
     showHeatmap: boolean;
@@ -29,6 +45,11 @@ interface VenueCanvasProps {
   onSelect: (id: string | null) => void;
   onUpdateObject: (obj: VenueObject, commitHistory?: boolean) => void;
   onDropNewObject: (item: PaletteItem, x: number, y: number) => void;
+  onToggleSnap?: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
 }
 
 const PX_PER_M = 24;
@@ -114,10 +135,16 @@ export function VenueCanvas({
   overlappingIds,
   snapEnabled,
   readOnly = false,
+  aisles,
   planOverlay,
   onSelect,
   onUpdateObject,
   onDropNewObject,
+  onToggleSnap,
+  onUndo,
+  onRedo,
+  canUndo = false,
+  canRedo = false,
 }: VenueCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
@@ -188,35 +215,138 @@ export function VenueCanvas({
   }
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#F3EDE0]">
-      {/* Zoom Controls Bar (outside canvas area) */}
-      <div className="h-9 shrink-0 border-b border-ink/10 px-3 flex items-center justify-end gap-1 bg-ivory/90 text-xs font-medium text-ink">
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100))}
-          className="px-2 py-0.5 rounded hover:bg-ink/10 cursor-pointer"
-          title="Zoom out"
-        >
-          −
-        </button>
-        <span className="w-12 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.min(3, Math.round((z + 0.15) * 100) / 100))}
-          className="px-2 py-0.5 rounded hover:bg-ink/10 cursor-pointer"
-          title="Zoom in"
-        >
-          +
-        </button>
-        <div className="h-3.5 w-px bg-ink/15 mx-0.5" />
-        <button
-          type="button"
-          onClick={fitToScreen}
-          className="px-2 py-0.5 rounded hover:bg-ink/10 cursor-pointer"
-          title="Fit venue to screen"
-        >
-          Fit
-        </button>
+    <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-surface-muted">
+      {/* Canvas Toolbar (outside canvas area) */}
+      <div className="h-10 shrink-0 border-b border-border px-3 flex items-center justify-between gap-2 bg-card/85 text-xs font-medium text-ink">
+        <div className="flex items-center gap-1">
+          {!readOnly && onUndo && onRedo && (
+            <>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={!canUndo}
+                      onClick={onUndo}
+                      aria-label="Undo"
+                      className="aasan-press"
+                    />
+                  }
+                >
+                  <Undo2 className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent>Undo (Ctrl+Z)</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={!canRedo}
+                      onClick={onRedo}
+                      aria-label="Redo"
+                      className="aasan-press"
+                    />
+                  }
+                >
+                  <Redo2 className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent>Redo (Ctrl+Shift+Z)</TooltipContent>
+              </Tooltip>
+
+              <div className="h-4 w-px bg-border mx-1" />
+            </>
+          )}
+
+          {!readOnly && onToggleSnap && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant={snapEnabled ? "secondary" : "ghost"}
+                    size="xs"
+                    onClick={onToggleSnap}
+                    className={`aasan-press gap-1.5 ${
+                      snapEnabled ? "text-peacock border border-peacock/30" : ""
+                    }`}
+                  />
+                }
+              >
+                <Grid3x3 className="size-3.5" />
+                Snap 0.5m
+              </TooltipTrigger>
+              <TooltipContent>Toggle 0.5 m grid snapping</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => setZoom((z) => Math.max(0.25, Math.round((z - 0.15) * 100) / 100))}
+                  aria-label="Zoom out"
+                  className="aasan-press"
+                />
+              }
+            >
+              <ZoomOut className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipContent>Zoom out (−)</TooltipContent>
+          </Tooltip>
+
+          <span className="w-11 text-center tabular-nums text-xs text-muted-foreground">
+            {Math.round(zoom * 100)}%
+          </span>
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => setZoom((z) => Math.min(3, Math.round((z + 0.15) * 100) / 100))}
+                  aria-label="Zoom in"
+                  className="aasan-press"
+                />
+              }
+            >
+              <ZoomIn className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipContent>Zoom in (+)</TooltipContent>
+          </Tooltip>
+
+          <div className="h-4 w-px bg-border mx-1" />
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={fitToScreen}
+                  className="aasan-press gap-1"
+                />
+              }
+            >
+              <Maximize2 className="size-3.5" />
+              Fit
+            </TooltipTrigger>
+            <TooltipContent>Fit venue to viewport</TooltipContent>
+          </Tooltip>
+        </div>
       </div>
 
       <div
@@ -281,6 +411,23 @@ export function VenueCanvas({
 
           {/* Objects Layer */}
           <Layer>
+            {aisles &&
+              aisles.map((a) => (
+                <Line
+                  key={a.id}
+                  points={[
+                    a.ax * PX_PER_M,
+                    a.ay * PX_PER_M,
+                    a.bx * PX_PER_M,
+                    a.by * PX_PER_M,
+                  ]}
+                  stroke="#0F6E73"
+                  strokeWidth={a.width * PX_PER_M}
+                  opacity={0.12}
+                  lineCap="butt"
+                  listening={false}
+                />
+              ))}
             {venue.objects.map((obj) => {
               const isSelected = obj.id === selectedId;
               const isOverlap = overlappingIds.has(obj.id);
