@@ -22,6 +22,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { computeGuestSummary } from "@/lib/guest-csv";
+import { listAvoidPairModes, updateAvoidPairMode, type AvoidPairMode } from "@/lib/avoid-pair-modes";
 import { DEFAULT_RULE_PACK } from "@/engine/rules";
 import type { RulePack } from "@/engine/models";
 import { FriendZone, useEventStore } from "@/store/useEventStore";
@@ -57,7 +58,7 @@ const HARD_RULE_META: Record<keyof RulePack["hard"], EngineRuleMeta> = {
   avoidPair: {
     storeId: "hard_avoid",
     label: "Hard avoid pairs never share a table",
-    tooltip: "Households marked hard-avoid are strictly separated.",
+    tooltip: "Hard pairs must be separated. Change an individual pair’s mode below.",
     tab: "families",
   },
 };
@@ -166,6 +167,20 @@ export function RulesStep() {
   const setActiveStep = useEventStore((s) => s.setActiveStep);
 
   const summary = useMemo(() => computeGuestSummary(guests), [guests]);
+  const avoidPairModes = useMemo(() => listAvoidPairModes(guests), [guests]);
+
+  function changeAvoidPairMode(key: string, level: AvoidPairMode) {
+    const state = useEventStore.getState();
+    const { guests: next, updatedLines } = updateAvoidPairMode(state.guests, key, level);
+    if (updatedLines.size === 0) return;
+    state.setGuests(next, state.guestErrors, state.guestWarnings.filter(
+      (warning) => warning.field !== "avoid_level" || !updatedLines.has(warning.line)
+        || !warning.message.includes("defaulted to soft")
+    ));
+    // The existing result was solved with different pair constraints.
+    if (state.latestPlan) state.setLatestPlan(null, null);
+    toast.success("Avoid-pair mode updated. Generate a new plan to apply it.");
+  }
 
   // Derive visible rules directly from engine DEFAULT_RULE_PACK (single source of truth)
   const displayRules = useMemo<DisplayRuleItem[]>(() => {
@@ -296,7 +311,13 @@ export function RulesStep() {
 
               <div className="flex items-center gap-4">
                 {isHard ? (
-                  <span className="text-[11px] text-muted-foreground">Fixed</span>
+                  row.engineId === "hard.avoidPair" ? (
+                    <a href="#avoid-pair-modes" className="text-[11px] font-medium text-peacock underline">
+                      Edit modes by pair
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground">Fixed</span>
+                  )
                 ) : (
                   <div className="flex items-center gap-3 w-40">
                     <Slider
@@ -437,6 +458,40 @@ export function RulesStep() {
           <TabsContent value="families" className="aasan-fade-up">
             <Card className="py-0 overflow-hidden">
               {renderRuleList(displayRules.filter((r) => r.tab === "families"))}
+            </Card>
+            <Card id="avoid-pair-modes" className="mt-3 py-0 overflow-hidden">
+              <CardHeader className="border-b border-border px-4 py-3">
+                <CardTitle className="text-xs font-semibold">Avoid-pair modes</CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  Hard: never share a table. Soft: prefer seats farther apart when the distance rule is enabled.
+                </p>
+              </CardHeader>
+              {avoidPairModes.length === 0 ? (
+                <p className="p-4 text-xs text-muted-foreground">No avoid pairs in the guest list.</p>
+              ) : (
+                <CardContent className="divide-y divide-border px-4">
+                  {avoidPairModes.map(({ key, a, b, level }) => (
+                    <div key={key} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                      <span className="text-xs font-medium text-ink">{a} / {b}</span>
+                      <Select
+                        value={level}
+                        onValueChange={(next) => {
+                          if (next === "hard" || next === "soft") changeAvoidPairMode(key, next);
+                        }}
+                      >
+                        <SelectTrigger size="sm" className="w-40 text-xs" aria-label={`Mode for avoid pair ${a} and ${b}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {level === "mixed" && <SelectItem value="mixed" disabled>Mixed (Hard applied)</SelectItem>}
+                          <SelectItem value="hard">Hard</SelectItem>
+                          <SelectItem value="soft">Soft</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ))}
+                </CardContent>
+              )}
             </Card>
           </TabsContent>
 
