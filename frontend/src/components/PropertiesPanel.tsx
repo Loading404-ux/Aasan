@@ -28,6 +28,7 @@ import {
   WallSide,
   WarmthOverride,
 } from "@/types/venue";
+import { findDjBooth } from "@/lib/dj-layout";
 import {
   applyWallAnchor,
   clampToVenue,
@@ -113,6 +114,7 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
       (item.shape === undefined || item.shape === selectedObject.shape)
   )?.description;
 
+  const combinedDj = selectedObject.type === "dance_floor" && !!findDjBooth(venue.objects, selectedObject.id);
   const description =
     selectedObject.type === "table" && selectedObject.shape !== "seat"
       ? `${selectedObject.shape === "rect" ? "Rectangular" : "Circular"} ${
@@ -124,7 +126,9 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
               }.`
             : ""
         }`
-      : paletteDescription;
+      : selectedObject.type === "dance_floor" && !combinedDj
+        ? "Sangeet / dance area. Kept clear of seating."
+        : paletteDescription;
 
   return (
     <aside className="aasan-float-panel w-full md:w-72 shrink-0 p-4 flex flex-col gap-3 overflow-y-auto">
@@ -232,6 +236,7 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
                 </Label>
                 <Switch
                   id="obj-wall-anchor"
+                  disabled={combinedDj}
                   checked={Boolean(selectedObject.anchor)}
                   onCheckedChange={(checked) => {
                     if (checked) {
@@ -371,7 +376,7 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
             ) : (
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <Label htmlFor="obj-w" className="text-[11px]">Width (m)</Label>
+                  <Label htmlFor="obj-w" className="text-[11px]">{combinedDj ? "Floor width" : "Width"} (m)</Label>
                   <Input
                     id="obj-w"
                     type="number"
@@ -383,7 +388,7 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="obj-d" className="text-[11px]">Depth (m)</Label>
+                  <Label htmlFor="obj-d" className="text-[11px]">{combinedDj ? "Floor depth" : "Depth"} (m)</Label>
                   <Input
                     id="obj-d"
                     type="number"

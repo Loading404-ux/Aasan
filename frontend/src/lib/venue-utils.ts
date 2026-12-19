@@ -270,11 +270,12 @@ export const PALETTE_ITEMS: PaletteItem[] = [
   },
   {
     type: "dance_floor",
-    name: "Dance Floor",
-    description: "Sangeet / dance area. Kept clear of seating.",
+    name: "DJ + Dance Floor",
+    description: "Place the DJ booth and dance floor together. Resize the floor independently.",
     group: "Event",
-    defaultW: 6,
-    defaultD: 6,
+    defaultW: 7.4,
+    defaultD: 2.38,
+    withDjBooth: true,
   },
   {
     type: "bar",
@@ -468,6 +469,20 @@ export function detectOverlaps(objects: VenueObject[]): Set<string> {
     for (let j = i + 1; j < objects.length; j++) {
       const a = objects[i];
       const b = objects[j];
+      const linkedFloor = a.type === "dance_floor" && b.type === "stage" && b.djFloorId === a.id ? a
+        : b.type === "dance_floor" && a.type === "stage" && a.djFloorId === b.id ? b : undefined;
+      if (linkedFloor) {
+        const booth = linkedFloor === a ? b : a;
+        const delta = ((linkedFloor.rotation - booth.rotation) % 360 + 360) % 360;
+        if (delta < 1e-6 || delta > 360 - 1e-6) {
+          const rad = (linkedFloor.rotation * Math.PI) / 180;
+          const dx = linkedFloor.x - booth.x, dy = linkedFloor.y - booth.y;
+          // Aligned rectangles that meet/separate along either shared axis
+          // don't overlap even when their world-axis broad-phase boxes do.
+          if (Math.abs(dx * Math.cos(rad) + dy * Math.sin(rad)) >= ((linkedFloor.w ?? 2) + (booth.w ?? 2)) / 2 - .01 ||
+              Math.abs(-dx * Math.sin(rad) + dy * Math.cos(rad)) >= ((linkedFloor.d ?? 2) + (booth.d ?? 2)) / 2 - .01) continue;
+        }
+      }
       // Circle vs Circle
       if (a.r !== undefined && b.r !== undefined) {
         const dx = a.x - b.x;

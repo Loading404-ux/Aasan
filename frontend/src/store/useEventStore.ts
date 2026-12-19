@@ -13,6 +13,7 @@ import {
   isRoutedAisle,
   isWallObjectType,
 } from "@/lib/venue-utils";
+import { DJ_DOES_NOT_FIT, duplicateDjLayout, findDjBooth, findLinkedDjFloor, placeDjLayout, updateDjLayout } from "@/lib/dj-layout";
 import { generateSyntheticGuests } from "@/lib/guest-csv";
 import {
   ClearanceConfig,
@@ -116,7 +117,7 @@ interface EventStoreState {
   setClearances: (clearances: ClearanceConfig) => void;
   setHasUnknownHinglishCount: (blocked: boolean) => void;
 
-  updateVenueObject: (updated: VenueObject, commitHistory?: boolean) => void;
+  updateVenueObject: (updated: VenueObject, commitHistory?: boolean) => VenueObject | undefined;
   addVenueObject: (item: PaletteItem, x?: number, y?: number) => void;
   duplicateVenueObject: (obj: VenueObject) => void;
   deleteVenueObject: (id: string) => void;
@@ -204,16 +205,27 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
   setClearances: (clearances) => set({ clearances }),
   setHasUnknownHinglishCount: (blocked) => set({ hasUnknownHinglishCount: blocked }),
 
-  updateVenueObject: (updated, commitHistory = true) =>
-    set((state) => ({
-      history: commitHistory ? [...state.history.slice(-29), state.venue] : state.history,
-      future: commitHistory ? [] : state.future,
-      reflowNotice: null,
-      venue: {
-        ...state.venue,
-        objects: state.venue.objects.map((o) => (o.id === updated.id ? updated : o)),
-      },
-    })),
+  updateVenueObject: (updated, commitHistory = true) => {
+    set((state) => {
+      const objects = state.venue.objects;
+      const prior = objects.find((obj) => obj.id === updated.id);
+      if (prior && findLinkedDjFloor(objects, prior)) return state;
+      const booth = prior?.type === "dance_floor" ? findDjBooth(objects, prior.id) : undefined;
+      const pair = prior && booth ? updateDjLayout(prior, updated, booth, state.venue) : undefined;
+      if (pair === null) return { reflowNotice: DJ_DOES_NOT_FIT };
+      return {
+        history: commitHistory ? [...state.history.slice(-29), state.venue] : state.history,
+        future: commitHistory ? [] : state.future,
+        reflowNotice: null,
+        venue: {
+          ...state.venue,
+          objects: objects.map((obj) => obj.id === updated.id ? pair?.floor ?? updated
+            : pair && obj.id === pair.booth.id ? pair.booth : obj),
+        },
+      };
+    });
+    return get().venue.objects.find((obj) => obj.id === updated.id);
+  },
 
   addVenueObject: (item, x, y) =>
     set((state) => {
@@ -237,17 +249,23 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
       const newObj = isWallObjectType(item.type)
         ? attachDefaultWallAnchor(baseObj, state.venue.width, state.venue.depth, x, y)
         : clampToVenue(baseObj, state.venue.width, state.venue.depth);
+      const pair = item.type === "dance_floor" && item.withDjBooth
+        ? placeDjLayout(newObj, state.venue)
+        : undefined;
+      if (pair === null) return { reflowNotice: DJ_DOES_NOT_FIT };
+      const additions = pair ? [pair.floor, pair.booth] : [newObj];
       return {
         history: [...state.history.slice(-29), state.venue],
         future: [],
         selectedId: id,
         reflowNotice: null,
-        venue: { ...state.venue, objects: [...state.venue.objects, newObj] },
+        venue: { ...state.venue, objects: [...state.venue.objects, ...additions] },
       };
     }),
 
-  duplicateVenueObject: (obj) =>
+  duplicateVenueObject: (selected) =>
     set((state) => {
+      const obj = findLinkedDjFloor(state.venue.objects, selected) ?? selected;
       const id = generateNextId(obj.type, state.venue.objects);
       const copy = clampToVenue(
         {
@@ -260,26 +278,32 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
         state.venue.width,
         state.venue.depth
       );
+      const booth = obj.type === "dance_floor" ? findDjBooth(state.venue.objects, obj.id) : undefined;
+      const pair = booth ? duplicateDjLayout(obj, copy, booth, state.venue) : undefined;
+      if (pair === null) return { reflowNotice: DJ_DOES_NOT_FIT };
       return {
         history: [...state.history.slice(-29), state.venue],
         future: [],
         selectedId: id,
         reflowNotice: null,
-        venue: { ...state.venue, objects: [...state.venue.objects, copy] },
+        venue: { ...state.venue, objects: [...state.venue.objects, ...(pair ? [pair.floor, pair.booth] : [copy])] },
       };
     }),
 
   deleteVenueObject: (id) =>
-    set((state) => ({
-      history: [...state.history.slice(-29), state.venue],
-      future: [],
-      selectedId: state.selectedId === id ? null : state.selectedId,
-      reflowNotice: null,
-      venue: {
-        ...state.venue,
-        objects: state.venue.objects.filter((o) => o.id !== id),
-      },
-    })),
+    set((state) => {
+      const objects = state.venue.objects;
+      const selected = objects.find((obj) => obj.id === id);
+      const floorId = (selected && findLinkedDjFloor(objects, selected)?.id) ?? id;
+      const remove = (obj: VenueObject) => obj.id === floorId || obj.djFloorId === floorId;
+      return {
+        history: [...state.history.slice(-29), state.venue],
+        future: [],
+        selectedId: objects.some((obj) => obj.id === state.selectedId && remove(obj)) ? null : state.selectedId,
+        reflowNotice: null,
+        venue: { ...state.venue, objects: objects.filter((obj) => !remove(obj)) },
+      };
+    }),
 
   updateVenueSize: (width, depth) =>
     set((state) => {

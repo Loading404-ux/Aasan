@@ -29,6 +29,7 @@ import {
 import { PaletteItem, VenueData, VenueObject } from "@/types/venue";
 import type { SolvePlan } from "@/engine/models";
 import type { ClearanceConfig, MainAisle } from "@/lib/table-layout";
+import { findDjBooth, findLinkedDjFloor } from "@/lib/dj-layout";
 import { getVenueClearances } from "@/lib/table-layout";
 import { resizePathFromSide, PATH_SIDE_ANCHORS } from "@/lib/path-resize";
 import {
@@ -55,7 +56,7 @@ interface VenueCanvasProps {
     showHeatmap: boolean;
   };
   onSelect: (id: string | null) => void;
-  onUpdateObject: (obj: VenueObject, commitHistory?: boolean) => void;
+  onUpdateObject: (obj: VenueObject, commitHistory?: boolean) => VenueObject | void;
   onDropNewObject: (item: PaletteItem, x: number, y: number) => void;
   onToggleSnap?: () => void;
   onUndo?: () => void;
@@ -165,7 +166,8 @@ export function VenueCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
   const transformerRef = useRef<Konva.Transformer | null>(null);
-  const selectedPath = venue.objects.some((obj) => obj.id === selectedId && obj.type === "path");
+  const selectedPath = venue.objects.some((obj) => obj.id === selectedId &&
+    (obj.type === "path" || (obj.type === "dance_floor" && !!findDjBooth(venue.objects, obj.id))));
   const shapeRefs = useRef<Record<string, Konva.Group | null>>({});
   const [zoom, setZoom] = useState(0.85);
 
@@ -544,7 +546,9 @@ export function VenueCanvas({
                   />
                 );
               }
-              const isSelected = obj.id === selectedId;
+              const djFloor = findLinkedDjFloor(venue.objects, obj);
+              const combinedFloor = obj.type === "dance_floor" && !!findDjBooth(venue.objects, obj.id);
+              const isSelected = (djFloor?.id ?? obj.id) === selectedId;
               const isOverlap = overlappingIds.has(obj.id) || (outOfBoundsIds?.has(obj.id) ?? false);
               let colors = getObjectColors(obj, isSelected, isOverlap);
 
@@ -610,9 +614,9 @@ export function VenueCanvas({
                   x={obj.x * PX_PER_M}
                   y={obj.y * PX_PER_M}
                   rotation={obj.rotation ?? 0}
-                  draggable={!readOnly}
-                  onClick={() => onSelect(obj.id)}
-                  onTap={() => onSelect(obj.id)}
+                  draggable={!readOnly && !djFloor}
+                  onClick={() => onSelect(djFloor?.id ?? obj.id)}
+                  onTap={() => onSelect(djFloor?.id ?? obj.id)}
                   onDragStart={() => onSelect(obj.id)}
                   onDragEnd={(e) => {
                     const nextX = snapToGrid(e.target.x() / PX_PER_M, snapEnabled);
@@ -638,12 +642,9 @@ export function VenueCanvas({
                         venue.depth
                       );
                     }
-                    e.target.position({
-                      x: placed.x * PX_PER_M,
-                      y: placed.y * PX_PER_M,
-                    });
-                    e.target.rotation(placed.rotation);
-                    onUpdateObject(placed, true);
+                    const saved = onUpdateObject(placed, true) ?? placed;
+                    e.target.position({ x: saved.x * PX_PER_M, y: saved.y * PX_PER_M });
+                    e.target.rotation(saved.rotation);
                   }}
                   onTransformEnd={(e) => {
                     const node = e.target;
@@ -651,12 +652,18 @@ export function VenueCanvas({
                     const scaleY = node.scaleY();
                     node.scaleX(1);
                     node.scaleY(1);
+                    const commit = (proposed: VenueObject) => {
+                      // Konva changes its position imperatively during transform. Use
+                      // the exact saved normalization, even when React props didn't change.
+                      const saved = onUpdateObject(proposed, true) ?? proposed;
+                      node.position({ x: saved.x * PX_PER_M, y: saved.y * PX_PER_M });
+                      node.rotation(saved.rotation);
+                    };
 
                     const anchor = transformerRef.current?.getActiveAnchor();
-                    if (obj.type === "path" && anchor && PATH_SIDE_ANCHORS.some((side) => side === anchor)) {
+                    if ((obj.type === "path" || combinedFloor) && anchor && PATH_SIDE_ANCHORS.some((side) => side === anchor)) {
                       const placed = resizePathFromSide(obj, anchor, scaleX, scaleY, venue, snapEnabled);
-                      node.position({ x: placed.x * PX_PER_M, y: placed.y * PX_PER_M });
-                      onUpdateObject(placed, true);
+                      commit(placed);
                       return;
                     }
 
@@ -711,17 +718,12 @@ export function VenueCanvas({
                         venue.width,
                         venue.depth
                       );
-                      node.position({
-                        x: anchored.x * PX_PER_M,
-                        y: anchored.y * PX_PER_M,
-                      });
-                      node.rotation(anchored.rotation);
-                      onUpdateObject(anchored, true);
+                      commit(anchored);
                       return;
                     }
 
                     const clamped = clampToVenue(updated, venue.width, venue.depth);
-                    onUpdateObject(clamped, true);
+                    commit(clamped);
                   }}
                 >
                   {/* Heater warm radius indicator */}

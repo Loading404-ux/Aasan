@@ -35,6 +35,7 @@ import { SlidingPill } from "@/components/SlidingPill";
 import { Textarea } from "@/components/ui/textarea";
 import { clampToVenue, detectOverlaps, getRoundTableRadius } from "@/lib/venue-utils";
 import { useEventStore } from "@/store/useEventStore";
+import { planVenueForSolver } from "@/lib/dj-layout";
 import { explainPlacementFromTemplate } from "@/lib/explain-templates";
 import type { WarmthOverride } from "@/types/venue";
 import type {
@@ -201,7 +202,7 @@ export function PlanStep() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          venue,
+          venue: planVenueForSolver(venue),
           guests: guestsToEngine(guests),
           rulePack: buildRulePack(),
           timeBudgetMs: 8000,
@@ -329,7 +330,7 @@ export function PlanStep() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          venue,
+          venue: planVenueForSolver(venue),
           guests: guestsToEngine(nextGuests),
           currentPlan: latestPlan,
           rulePack: buildRulePack(),

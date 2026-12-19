@@ -565,7 +565,7 @@ export function generateMainAisles(
   preferredBands?: RoutingGridBands
 ): MainAisle[] {
   const gates = venue.objects.filter((o) => o.type === "gate");
-  const stages = venue.objects.filter((o) => o.type === "stage");
+  const stages = venue.objects.filter((o) => o.type === "stage" && !o.djFloorId);
   const buffets = venue.objects.filter((o) => o.type === "buffet");
   const washrooms = venue.objects.filter((o) => o.type === "washroom");
 
@@ -1035,7 +1035,7 @@ function assignTableZones(
   const autoTables = objects.filter((o) => o.type === "table" && autoIds.has(o.id));
   if (autoTables.length === 0) return objects;
 
-  const stages = objects.filter((o) => o.type === "stage");
+  const stages = objects.filter((o) => o.type === "stage" && !o.djFloorId);
   const danceFloors = objects.filter((o) => o.type === "dance_floor");
   const speakers = objects.filter((o) => o.type === "speaker");
   const buffets = objects.filter((o) => o.type === "buffet");
@@ -1175,7 +1175,7 @@ export function generateTableLayout(params: {
   const manualPaths = preserveExistingPaths
     ? nonTables.filter((obj) => obj.type === "path" && !isRoutedAisle(obj))
     : [];
-  const stage = nonTables.find((o) => o.type === "stage");
+  const stage = nonTables.find((o) => o.type === "stage" && !o.djFloorId);
   const stageFacing = stage ? getObjectFacing(stage) : 0;
   const stageAtBottom = stage ? stage.y > venue.depth / 2 : false;
 
