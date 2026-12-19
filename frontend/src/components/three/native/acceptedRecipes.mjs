@@ -193,7 +193,7 @@ const __aasanMandapDecor = (() => {
             if(h>1e-6) add("studyStem",a.map((v,i)=>(v+b[i])*.5),[diam,h+.004*F,diam],color,Math.atan2(dx,dz), Math.atan2(Math.hypot(dx,dz),dy));
         };
         const frond=(x,y,z,s,seed)=>add("leaf",[x,y,z],[s,.038*F,s*.48],leaf,seed*2.39,.20*Math.sin(seed),.29*Math.cos(seed));
-        const bloom=(x,y,z,s,k,mode="")=>{ 
+        const bloom=(x,y,z,s,k,mode="")=>{
             if(genda) add("mandapMarigold",[x,y,z],[s,.87*s,s*.92],["#dfa346","#d37b27","#e7a850","#c47737"][Math.abs(k)%4],k*1.36,1.05+.31*Math.sin(k),k*.73);
             else add(mode==="tube"?"mandapTuberose":"mandapMogra",[x,y,z],[s,(mode==="tube"?1.27:1.05)*s,s],k%3===0?"#f3e7cb":"#f5ead6",.22*Math.cos(k*2.39),.14*Math.sin(k*1.47),.31*Math.sin(k*.93));
         };
