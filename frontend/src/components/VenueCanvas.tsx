@@ -67,87 +67,98 @@ interface VenueCanvasProps {
 
 const PX_PER_M = 24;
 
-function getObjectColors(obj: VenueObject, isSelected: boolean, isOverlap: boolean) {
+function getObjectColors(
+  obj: VenueObject,
+  isSelected: boolean,
+  isOverlap: boolean,
+  isDark = false
+) {
   if (isOverlap) {
     return {
       fill: "#B0185A22",
-      stroke: "#B0185A",
-      text: "#B0185A",
+      stroke: "#df4d8b",
+      text: isDark ? "#f7a8c9" : "#B0185A",
     };
   }
   switch (obj.type) {
     case "table":
       if (obj.priority === "vip") {
         return {
-          fill: isSelected ? "#B0185A22" : "#B0185A10",
-          stroke: isSelected ? "#0F6E73" : "#B0185A",
-          text: "#B0185A",
+          fill: isSelected ? "#B0185A33" : isDark ? "#B0185A22" : "#B0185A10",
+          stroke: isSelected ? "#1fa2a8" : isDark ? "#df4d8b" : "#B0185A",
+          text: isDark ? "#f7a8c9" : "#B0185A",
         };
       }
       if (obj.priority === "special") {
         return {
-          fill: isSelected ? "#E8A31726" : "#E8A31714",
-          stroke: isSelected ? "#0F6E73" : "#E8A317",
-          text: "#1E1B2E",
+          fill: isSelected ? "#E8A31733" : isDark ? "#E8A31722" : "#E8A31714",
+          stroke: isSelected ? "#1fa2a8" : "#E8A317",
+          text: isDark ? "#f8df9b" : "#1E1B2E",
         };
       }
       return {
-        fill: isSelected ? "#0F6E731A" : "#FFFFFF",
-        stroke: isSelected ? "#0F6E73" : "#1E1B2E",
-        text: "#1E1B2E",
+        fill: isSelected
+          ? isDark
+            ? "#1fa2a833"
+            : "#0F6E731A"
+          : isDark
+          ? "#262633"
+          : "#FFFFFF",
+        stroke: isSelected ? (isDark ? "#1fa2a8" : "#0F6E73") : isDark ? "#c8c3ba" : "#1E1B2E",
+        text: isDark ? "#f3eee5" : "#1E1B2E",
       };
     case "buffet": {
       const serves = obj.serves ?? "both";
       if (serves === "veg") {
         return {
           fill: isSelected ? "#16A34A33" : "#16A34A22",
-          stroke: isSelected ? "#0F6E73" : "#16A34A",
-          text: "#15803D",
+          stroke: isSelected ? (isDark ? "#1fa2a8" : "#0F6E73") : "#22c55e",
+          text: isDark ? "#86efac" : "#15803D",
         };
       }
       if (serves === "nonveg") {
         return {
           fill: isSelected ? "#DC262633" : "#DC262622",
-          stroke: isSelected ? "#0F6E73" : "#DC2626",
-          text: "#B91C1C",
+          stroke: isSelected ? (isDark ? "#1fa2a8" : "#0F6E73") : "#ef4444",
+          text: isDark ? "#fca5a5" : "#B91C1C",
         };
       }
       return {
         fill: isSelected ? "#EA580C33" : "#EA580C22",
-        stroke: isSelected ? "#0F6E73" : "#EA580C",
-        text: "#C2410C",
+        stroke: isSelected ? (isDark ? "#1fa2a8" : "#0F6E73") : "#f97316",
+        text: isDark ? "#fdba74" : "#C2410C",
       };
     }
     case "stage":
       return {
-        fill: "#E8A31724",
-        stroke: isSelected ? "#0F6E73" : "#1E1B2E",
-        text: "#1E1B2E",
+        fill: isDark ? "#E8A31730" : "#E8A31724",
+        stroke: isSelected ? (isDark ? "#1fa2a8" : "#0F6E73") : isDark ? "#eab02c" : "#1E1B2E",
+        text: isDark ? "#f8df9b" : "#1E1B2E",
       };
     case "dance_floor":
       return {
-        fill: "#B0185A14",
-        stroke: isSelected ? "#0F6E73" : "#B0185A",
-        text: "#1E1B2E",
+        fill: isDark ? "#B0185A26" : "#B0185A14",
+        stroke: isSelected ? (isDark ? "#1fa2a8" : "#0F6E73") : isDark ? "#df4d8b" : "#B0185A",
+        text: isDark ? "#f7a8c9" : "#1E1B2E",
       };
     case "heater":
       return {
         fill: "#E8A317",
-        stroke: isSelected ? "#0F6E73" : "#1E1B2E",
-        text: "#1E1B2E",
+        stroke: isSelected ? (isDark ? "#1fa2a8" : "#0F6E73") : isDark ? "#f8df9b" : "#1E1B2E",
+        text: "#14111c",
       };
     case "gate":
     case "open_side":
       return {
-        fill: obj.draught ? "#7BA7C744" : "#1E1B2E14",
-        stroke: isSelected ? "#0F6E73" : obj.draught ? "#7BA7C7" : "#1E1B2E",
-        text: "#1E1B2E",
+        fill: obj.draught ? (isDark ? "#7BA7C733" : "#7BA7C744") : isDark ? "#ffffff18" : "#1E1B2E14",
+        stroke: isSelected ? (isDark ? "#1fa2a8" : "#0F6E73") : obj.draught ? "#8cb7d6" : isDark ? "#c8c3ba" : "#1E1B2E",
+        text: isDark ? "#f3eee5" : "#1E1B2E",
       };
     case "parking":
       return {
-        fill: "#1E1B2E0A",
-        stroke: isSelected ? "#0F6E73" : "#1E1B2E66",
-        text: "#1E1B2E99",
+        fill: isDark ? "#ffffff0e" : "#1E1B2E0A",
+        stroke: isSelected ? (isDark ? "#1fa2a8" : "#0F6E73") : isDark ? "#f3eee566" : "#1E1B2E66",
+        text: isDark ? "#f3eee599" : "#1E1B2E99",
       };
     case "path":
       return {
@@ -192,6 +203,15 @@ export function VenueCanvas({
     (obj.type === "path" || (obj.type === "dance_floor" && !!findDjBooth(venue.objects, obj.id))));
   const shapeRefs = useRef<Record<string, Konva.Group | null>>({});
   const [zoom, setZoom] = useState(0.85);
+  const [isDark, setIsDark] = useState(false);
+
+  useEffect(() => {
+    const check = () => setIsDark(document.documentElement.classList.contains("dark"));
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, []);
 
   const stageWidth = venue.width * PX_PER_M;
   const stageHeight = venue.depth * PX_PER_M;
@@ -441,8 +461,8 @@ export function VenueCanvas({
               y={0}
               width={stageWidth}
               height={stageHeight}
-              fill="#FBF7EF"
-              stroke="#1E1B2E"
+              fill={isDark ? "#1a1a24" : "#FBF7EF"}
+              stroke={isDark ? "rgba(243, 238, 229, 0.25)" : "#1E1B2E"}
               strokeWidth={2}
             />
             {verticalLines.map((x) => {
@@ -452,8 +472,8 @@ export function VenueCanvas({
                 <Line
                   key={`v-${x}`}
                   points={[x * PX_PER_M, 0, x * PX_PER_M, stageHeight]}
-                  stroke="#1E1B2E"
-                  opacity={isMajor ? 0.1 : 0.04}
+                  stroke={isDark ? "#f3eee5" : "#1E1B2E"}
+                  opacity={isMajor ? (isDark ? 0.08 : 0.1) : 0.035}
                   strokeWidth={isMajor ? 1 : 0.75}
                 />
               );
@@ -465,8 +485,8 @@ export function VenueCanvas({
                 <Line
                   key={`h-${y}`}
                   points={[0, y * PX_PER_M, stageWidth, y * PX_PER_M]}
-                  stroke="#1E1B2E"
-                  opacity={isMajor ? 0.1 : 0.04}
+                  stroke={isDark ? "#f3eee5" : "#1E1B2E"}
+                  opacity={isMajor ? (isDark ? 0.08 : 0.1) : 0.035}
                   strokeWidth={isMajor ? 1 : 0.75}
                 />
               );
@@ -572,7 +592,7 @@ export function VenueCanvas({
               const combinedFloor = obj.type === "dance_floor" && !!findDjBooth(venue.objects, obj.id);
               const isSelected = (djFloor?.id ?? obj.id) === selectedId;
               const isOverlap = overlappingIds.has(obj.id) || (outOfBoundsIds?.has(obj.id) ?? false);
-              let colors = getObjectColors(obj, isSelected, isOverlap);
+              let colors = getObjectColors(obj, isSelected, isOverlap, isDark);
 
               let planIcons = "";
               if (planOverlay && obj.type === "table") {

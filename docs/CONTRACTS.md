@@ -82,3 +82,15 @@ All clearances are **oriented rectangles** relative to the object's facing direc
   - `"buffet"` — adjacent to buffet access aisle
   - `"quiet"` — farthest from speakers
   - `"general"` — remaining seated area
+
+## 6. Solver Refinement Optional Fields (Additive)
+- `TableFeatures` (`frontend/src/engine/models.ts`):
+  - `stageDistanceRank?: number` — deterministic rank from nearest to farthest table relative to `stage` (`1` = closest, ties broken by table `id`).
+  - `sideCoord?: number` — signed lateral distance (metres) relative to the stage's `right` axis (`< 0` = left half, `>= 0` = right half).
+  - `zone?: "front" | "middle" | "back" | "lively" | "quiet"` — deterministic room zone tag.
+- `RulePack` (`frontend/src/engine/models.ts`):
+  - `sideLayout?: "mixed" | "split_left_right"` — when `"split_left_right"`, prefers assigning each side to its half of the room relative to `sideCoord`.
+  - `tiers?: TierRule[]` — data-driven tier definitions (defaults in `DEFAULT_TIER_RULES`).
+- `SolvePlan` (`frontend/src/engine/models.ts`):
+  - `householdExplanations?: Record<string, HouseholdExplanation>` — per-household `tier`, `tierLabel`, `zone`, `stageDistanceRank`, `satisfaction` (`0..1`), `helpedBy`, `lostBy`, and optional `whyNotCloserToStage`.
+  - `worstOffHouseholds?: string[]` — up to 5 lowest-satisfaction household IDs.

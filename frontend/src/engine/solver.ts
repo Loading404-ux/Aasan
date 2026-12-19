@@ -12,6 +12,7 @@ import type {
   EnginePin,
   EngineVenue,
   EngineVenueObject,
+  HouseholdExplanation,
   HouseholdGroup,
   ReplanChange,
   ReplanInput,
@@ -21,9 +22,10 @@ import type {
   SolvePlan,
   SolveResult,
   TableFeatures,
+  TierRule,
   UnmetPreference,
 } from "./models.ts";
-import { mergeRulePack, precomputeVenueFeatures } from "./rules.ts";
+import { DEFAULT_TIER_RULES, mergeRulePack, precomputeVenueFeatures } from "./rules.ts";
 import { childSpacingTargetLabel, violatesChildSpacing } from "./children-spacing.ts";
 import { verifyPlan } from "./verify.ts";
 
@@ -122,6 +124,24 @@ function buildGroups(
   }
 
   return groups;
+}
+
+function classifyGroupTier(g: HouseholdGroup, rules: RulePack): TierRule {
+  const tiers = rules.tiers ?? DEFAULT_TIER_RULES;
+  const byTier = (n: number) => tiers.find((t) => t.tier === n) ?? DEFAULT_TIER_RULES[n - 1];
+  const isClose = g.members.some(
+    (m) =>
+      m.relation === "vip" ||
+      m.relation === "close_family" ||
+      m.relation === "immediate_family" ||
+      m.closeness === "vip" ||
+      m.closeness === "close"
+  );
+  if (isClose) return byTier(1);
+  if (g.hasWheelchair || g.hasLowMobility || g.hasSenior) return byTier(2);
+  if (g.members.some((m) => m.relation === "family")) return byTier(3);
+  if (g.friendGroup || g.members.some((m) => m.relation === "friend")) return byTier(4);
+  return byTier(5);
 }
 
 function getPlacementTier(g: HouseholdGroup, hardAvoidTargets: Set<string>): number {
@@ -278,13 +298,36 @@ function scoreGroupAtTable(params: {
     score += rules.soft.childrenFromBar * farBar;
   }
 
-  // 5. Same side / friend group / cluster compactness across tables
+  // 5. Same side / friend group / cluster compactness across tables (normalised 0..1)
   const existing = tableGroups.get(table.id) ?? [];
+  let coSeatSum = 0;
+  let coSeatCount = 0;
   for (const other of existing) {
     if (other.groupId === group.groupId) continue;
-    if (other.side === group.side) score += rules.soft.sameSideAge * 0.3;
-    if (group.friendGroup && other.friendGroup === group.friendGroup) {
-      score += rules.soft.sameSideAge * 0.5;
+    coSeatCount++;
+    let match = 0;
+    if (other.side === group.side) match += 0.4;
+    if (group.friendGroup && other.friendGroup === group.friendGroup) match += 0.6;
+    coSeatSum += match;
+  }
+  if (coSeatCount > 0) {
+    score += rules.soft.sameSideAge * clamp01(coSeatSum / coSeatCount);
+  }
+
+  // 5b. Baseline tier spatial preference so no household is indifferent
+  const tierRule = classifyGroupTier(group, rules);
+  if (tierRule.targetType && feat.minDistByType[tierRule.targetType] !== undefined) {
+    const td = feat.minDistByType[tierRule.targetType]!;
+    score += 0.45 * tierRule.weight * clamp01(1 - td / maxDist);
+  }
+  if (feat.zone && tierRule.preferredZones.includes(feat.zone)) {
+    score += 0.25 * tierRule.weight;
+  }
+  if (rules.sideLayout === "split_left_right" && feat.sideCoord !== undefined && group.side !== "both") {
+    const wantsLeft = group.side === "bride";
+    const onRightHalf = feat.sideCoord >= 0;
+    if ((wantsLeft && !onRightHalf) || (!wantsLeft && onRightHalf)) {
+      score += 0.4;
     }
   }
 
@@ -480,6 +523,83 @@ function buildPlanOutput(params: {
     )} guests) across ${Object.keys(tableAssignments).length} tables.`
   );
 
+  const householdExplanations: Record<string, HouseholdExplanation> = {};
+  const maxDist = Math.max(1, Math.hypot(params.venue.width, params.venue.depth));
+  for (const g of params.groups) {
+    const tid = params.assignments[g.groupId];
+    const feat = params.features[tid];
+    if (!feat) continue;
+    const tierRule = classifyGroupTier(g, params.rules);
+    const terms: number[] = [];
+    const helpedBy: string[] = [];
+    const lostBy: string[] = [];
+
+    if (g.hasSenior || g.hasLowMobility) {
+      terms.push(feat.warmth);
+      if (feat.warmth >= 0.55) helpedBy.push("warm_table");
+      else lostBy.push("warm_tables_full");
+    }
+    if (tierRule.tier === 1 && feat.minDistByType.stage !== undefined) {
+      const s = clamp01(1 - feat.minDistByType.stage / maxDist);
+      terms.push(s);
+      if (s >= 0.7) helpedBy.push("near_stage");
+      else lostBy.push("closer_stage_taken");
+    }
+    if (tierRule.tier === 4 && feat.minDistByType.dance_floor !== undefined) {
+      const s = clamp01(1 - feat.minDistByType.dance_floor / maxDist);
+      terms.push(s);
+      if (s >= 0.65) helpedBy.push("near_dance_floor");
+    }
+    if (tierRule.tier === 5 && feat.minDistByType.buffet !== undefined) {
+      const s = clamp01(1 - feat.minDistByType.buffet / maxDist);
+      terms.push(s);
+      if (s >= 0.65) helpedBy.push("near_buffet");
+    }
+    if (feat.minDistByType.speaker !== undefined) {
+      const quiet = clamp01(feat.minDistByType.speaker / 12);
+      terms.push(quiet);
+      if (quiet >= 0.65) helpedBy.push("away_from_speaker");
+      else if (g.hasSenior) lostBy.push("near_speaker");
+    }
+    if (g.hasWheelchair) {
+      terms.push(feat.wheelchairRouteClear ? 1 : 0);
+      if (feat.wheelchairRouteClear) helpedBy.push("wheelchair_route_clear");
+    }
+    if (terms.length === 0 && feat.minDistByType.stage !== undefined) {
+      terms.push(clamp01(1 - feat.minDistByType.stage / maxDist));
+    }
+
+    const satisfaction =
+      terms.length > 0
+        ? Math.round((terms.reduce((a, b) => a + b, 0) / terms.length) * 1000) / 1000
+        : 1;
+    const rank = feat.stageDistanceRank ?? 0;
+    const whyNotCloserToStage =
+      tierRule.tier > 1 && rank > 6
+        ? "Tables nearer the stage were given to VIP and immediate family."
+        : undefined;
+
+    const prev = householdExplanations[g.householdId];
+    if (!prev || satisfaction < prev.satisfaction) {
+      householdExplanations[g.householdId] = {
+        householdId: g.householdId,
+        tier: tierRule.tier,
+        tierLabel: tierRule.label,
+        zone: feat.zone ?? "middle",
+        stageDistanceRank: rank,
+        satisfaction,
+        helpedBy,
+        lostBy,
+        ...(whyNotCloserToStage ? { whyNotCloserToStage } : {}),
+      };
+    }
+  }
+
+  const worstOffHouseholds = Object.values(householdExplanations)
+    .sort((a, b) => a.satisfaction - b.satisfaction || a.householdId.localeCompare(b.householdId))
+    .slice(0, 5)
+    .map((x) => x.householdId);
+
   return {
     assignments: params.assignments,
     tableAssignments,
@@ -491,6 +611,8 @@ function buildPlanOutput(params: {
     finalScore: params.finalScore,
     solveTimeMs: params.solveTimeMs,
     tableFeatures: params.features,
+    householdExplanations,
+    worstOffHouseholds,
   };
 }
 

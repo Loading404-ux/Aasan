@@ -4,12 +4,57 @@ import type {
   EngineVenueObject,
   RulePack,
   TableFeatures,
+  TableZone,
+  TierRule,
   VenueObjectType,
 } from "./models.ts";
 
 import { childSpacingClearance, parseChildSpacing } from "./children-spacing.ts";
 
+export const DEFAULT_TIER_RULES: TierRule[] = [
+  {
+    tier: 1,
+    label: "VIP & Immediate Family",
+    weight: 2.0,
+    preferredZones: ["front"],
+    preferStage: true,
+    targetType: "stage",
+  },
+  {
+    tier: 2,
+    label: "Seniors & Mobility",
+    weight: 2.2,
+    preferredZones: ["quiet", "middle"],
+    preferWarm: true,
+    preferQuiet: true,
+  },
+  {
+    tier: 3,
+    label: "Other Family",
+    weight: 1.2,
+    preferredZones: ["middle", "front"],
+    preferSideTogether: true,
+    targetType: "stage",
+  },
+  {
+    tier: 4,
+    label: "Friend Groups",
+    weight: 1.0,
+    preferredZones: ["lively", "middle"],
+    targetType: "dance_floor",
+  },
+  {
+    tier: 5,
+    label: "Colleagues & Others",
+    weight: 0.9,
+    preferredZones: ["back", "middle"],
+    targetType: "buffet",
+  },
+];
+
 export const DEFAULT_RULE_PACK: RulePack = {
+  sideLayout: "mixed",
+  tiers: DEFAULT_TIER_RULES,
   hard: {
     capacity: true,
     avoidPair: true,
@@ -38,6 +83,8 @@ export function mergeRulePack(partial?: Partial<RulePack>): RulePack {
   const childSpacing = parseChildSpacing(partial.childSpacing);
   return {
     ...(childSpacing ? { childSpacing } : {}),
+    sideLayout: partial.sideLayout ?? DEFAULT_RULE_PACK.sideLayout,
+    tiers: partial.tiers ?? DEFAULT_RULE_PACK.tiers,
     hard: { ...DEFAULT_RULE_PACK.hard, ...(partial.hard ?? {}) },
     soft: { ...DEFAULT_RULE_PACK.soft, ...(partial.soft ?? {}) },
     tagRules: partial.tagRules ?? DEFAULT_RULE_PACK.tagRules,
@@ -191,6 +238,12 @@ export function precomputeVenueFeatures(venue: EngineVenue, childSpacing?: Child
   );
   const gates = venue.objects.filter((o) => o.type === "gate");
   const washrooms = venue.objects.filter((o) => o.type === "washroom");
+  const stageObj = venue.objects.find((o) => o.type === "stage");
+  const stageAxisX = stageObj ? stageObj.x : venue.width / 2;
+  const stageAxisY = stageObj ? stageObj.y : 0;
+  const stageRad = ((stageObj?.rotation ?? 0) * Math.PI) / 180;
+  const rightX = Math.cos(stageRad);
+  const rightY = Math.sin(stageRad);
 
   for (const t of tables) {
     const inside = isInsideVenue(t, venue);
@@ -247,8 +300,43 @@ export function precomputeVenueFeatures(venue: EngineVenue, childSpacing?: Child
       warmthOverride: override,
       wheelchairRouteClear,
       minDistByType,
+      sideCoord: (t.x - stageAxisX) * rightX + (t.y - stageAxisY) * rightY,
     };
   }
+
+  // Deterministic stage distance rank (1 = closest) and zone tagging
+  const ranked = [...tables].sort((a, b) => {
+    const da = features[a.id].minDistByType.stage ?? Infinity;
+    const db = features[b.id].minDistByType.stage ?? Infinity;
+    if (Math.abs(da - db) > 1e-6) return da - db;
+    return a.id.localeCompare(b.id);
+  });
+  const total = Math.max(1, ranked.length);
+  ranked.forEach((t, idx) => {
+    const feat = features[t.id];
+    feat.stageDistanceRank = idx + 1;
+    const frac = idx / total;
+    const speakerDist = feat.minDistByType.speaker;
+    const danceDist = feat.minDistByType.dance_floor;
+    const barDist = feat.minDistByType.bar;
+    let zone: TableZone = "middle";
+    if (frac < 0.34) {
+      zone = "front";
+    } else if (
+      (speakerDist === undefined || speakerDist >= 10) &&
+      feat.warmth >= 0.55
+    ) {
+      zone = "quiet";
+    } else if (
+      (danceDist !== undefined && danceDist <= 9) ||
+      (barDist !== undefined && barDist <= 8)
+    ) {
+      zone = "lively";
+    } else if (frac >= 0.67) {
+      zone = "back";
+    }
+    feat.zone = zone;
+  });
 
   return features;
 }

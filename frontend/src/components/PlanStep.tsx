@@ -52,7 +52,7 @@ const VenueCanvas = dynamic(
   { ssr: false }
 );
 
-const plan3dEnabled = process.env.NEXT_PUBLIC_ENABLE_3D === "true";
+const plan3dEnabled = process.env.NEXT_PUBLIC_ENABLE_3D !== "false";
 
 const VenueScene = dynamic(() => import("@/components/three/VenueScene"), {
   ssr: false,

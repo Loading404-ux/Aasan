@@ -58,6 +58,7 @@ export interface EngineGuest {
   avoidLevel?: "hard" | "soft" | "";
   rsvpAt?: string;
   tags?: string[];
+  closeness?: string;
 }
 
 export interface EngineHousehold {
@@ -94,8 +95,37 @@ export interface ChildSpacingRule {
   seatPaddingM?: number;
 }
 
+export type TableZone = "front" | "middle" | "back" | "lively" | "quiet";
+
+export interface TierRule {
+  tier: 1 | 2 | 3 | 4 | 5;
+  label: string;
+  weight: number;
+  preferredZones: TableZone[];
+  /** Target preference profile */
+  targetType?: VenueObjectType;
+  preferWarm?: boolean;
+  preferQuiet?: boolean;
+  preferStage?: boolean;
+  preferSideTogether?: boolean;
+}
+
+export interface HouseholdExplanation {
+  householdId: string;
+  tier: 1 | 2 | 3 | 4 | 5;
+  tierLabel: string;
+  zone: TableZone;
+  stageDistanceRank: number;
+  satisfaction: number; // 0 to 1
+  helpedBy: string[];
+  lostBy: string[];
+  whyNotCloserToStage?: string;
+}
+
 export interface RulePack {
   childSpacing?: ChildSpacingRule;
+  sideLayout?: "mixed" | "split_left_right";
+  tiers?: TierRule[];
   hard: {
     capacity: boolean;
     avoidPair: boolean;
@@ -129,6 +159,9 @@ export interface TableFeatures {
   wheelchairRouteClear: boolean;
   minDistByType: Partial<Record<VenueObjectType, number>>;
   childSpacingClearanceM?: number;
+  stageDistanceRank?: number;
+  sideCoord?: number;
+  zone?: TableZone;
 }
 
 export interface HouseholdGroup {
@@ -174,6 +207,8 @@ export interface SolvePlan {
   finalScore: number;
   solveTimeMs: number;
   tableFeatures: Record<string, TableFeatures>;
+  householdExplanations?: Record<string, HouseholdExplanation>;
+  worstOffHouseholds?: string[];
 }
 
 export interface SolveInput {
