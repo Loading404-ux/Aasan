@@ -30,6 +30,7 @@ import { PaletteItem, VenueData, VenueObject } from "@/types/venue";
 import type { SolvePlan } from "@/engine/models";
 import type { ClearanceConfig, MainAisle } from "@/lib/table-layout";
 import { getVenueClearances } from "@/lib/table-layout";
+import { resizePathFromSide, PATH_SIDE_ANCHORS } from "@/lib/path-resize";
 import {
   applyWallAnchor,
   clampToVenue,
@@ -164,6 +165,7 @@ export function VenueCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
   const transformerRef = useRef<Konva.Transformer | null>(null);
+  const selectedPath = venue.objects.some((obj) => obj.id === selectedId && obj.type === "path");
   const shapeRefs = useRef<Record<string, Konva.Group | null>>({});
   const [zoom, setZoom] = useState(0.85);
 
@@ -650,6 +652,14 @@ export function VenueCanvas({
                     node.scaleX(1);
                     node.scaleY(1);
 
+                    const anchor = transformerRef.current?.getActiveAnchor();
+                    if (obj.type === "path" && anchor && PATH_SIDE_ANCHORS.some((side) => side === anchor)) {
+                      const placed = resizePathFromSide(obj, anchor, scaleX, scaleY, venue, snapEnabled);
+                      node.position({ x: placed.x * PX_PER_M, y: placed.y * PX_PER_M });
+                      onUpdateObject(placed, true);
+                      return;
+                    }
+
                     const nextRotation = ((Math.round(node.rotation()) % 360) + 360) % 360;
                     const nextX = snapToGrid(node.x() / PX_PER_M, snapEnabled);
                     const nextY = snapToGrid(node.y() / PX_PER_M, snapEnabled);
@@ -882,7 +892,11 @@ export function VenueCanvas({
               <Transformer
                 ref={transformerRef}
                 rotateEnabled
-                padding={10}
+                keepRatio={!selectedPath}
+                flipEnabled={!selectedPath}
+                shiftBehavior={selectedPath ? "none" : "default"}
+                enabledAnchors={selectedPath ? [...PATH_SIDE_ANCHORS] : undefined}
+                padding={selectedPath ? 0 : 10}
                 rotationSnaps={snapEnabled ? [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345] : []}
                 borderStroke="#0F6E73"
                 anchorStroke="#0F6E73"
