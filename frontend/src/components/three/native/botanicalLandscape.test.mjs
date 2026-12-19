@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { performance } from "node:perf_hooks";
 import { botanicalProtection } from "./NativeBotanicalLandscape.mjs";
-import { buildBotanicalLandscape, clearOfBotanicalProtectedZone } from "./botanicalLandscape.mjs";
+import { buildBotanicalLandscape, buildBotanicalTreeSpecimen, clearOfBotanicalProtectedZone } from "./botanicalLandscape.mjs";
 import { createBotanicalAtlas, paintLowTurf } from "./botanicalMaterials.mjs";
 
 const event=JSON.parse(readFileSync(new URL("../../../../../reports/artifacts/event-392.json",import.meta.url),"utf8"));
@@ -99,4 +99,42 @@ test("fixed fixture local geometry assembly has bounded CPU cost (not FPS)",()=>
     }
     assert(records.every(x=>Number.isFinite(x.milliseconds)&&x.milliseconds<1000));
     console.log(JSON.stringify({cpuBuildOnly:records}));
+});
+
+test("three canopy forms are distinct shapes, not recolors, and all share the bounded geometry budget",()=>{
+    const bounds=(p)=>{
+        const lo=[Infinity,Infinity,Infinity], hi=[-Infinity,-Infinity,-Infinity];
+        for(let i=0;i<p.length;i++){
+            lo[i%3]=Math.min(lo[i%3],p[i]);hi[i%3]=Math.max(hi[i%3],p[i]);
+        }
+        return {lo,hi,span:hi.map((v,i)=>v-lo[i])};
+    };
+    const codes=["shade","upright","tiered"];
+    for(const seed of [2,5.5,10.67])for(const far of [false,true]){
+        const specimens=codes.map(kind=>buildBotanicalTreeSpecimen(kind,{x:0,z:0,h:5,wide:2.3,far,seed}));
+        const [shade,upright,tiered]=specimens.map(t=>bounds(t.leaf.p));
+        const width=b=>Math.max(b.span[0],b.span[2]);
+        assert(width(upright)<width(shade)*.70,"upright needs an unmistakably narrower branch silhouette");
+        assert(width(tiered)>width(upright)*1.49,"tiered canopy fans outward rather than recoloring upright branches");
+        assert(tiered.lo[1]>=shade.lo[1]+.24,"tiered form shows more clear trunk and space beneath the crown");
+        assert(upright.span[1]>=shade.span[1]*.97,"upright canopy spans more of the trunk");
+        for(const {leaf,bark} of specimens){
+            assert(bark.p.some((v,i)=>i%3===1&&v<-.02),"both new forms are planted");
+            assert(count(leaf)+count(bark)<=294,"no higher per-tree triangle ceiling");
+        }
+    }
+    const scenes={
+        lawn:{counts:[19,9,10],baseline:[10790,10790]},
+        open:{counts:[17,9,13],baseline:[11084,10496]},
+        hall:{counts:[24,9,5],baseline:[10814,10814]},
+    };
+    for(const [setting,data] of Object.entries(scenes)){
+        for(const night of [false,true]){
+            const shape=plan(fixture,setting,night,setting==="open"&&night);
+            const mix=[0,0,0];shape.trees.forEach(p=>mix[p.kind]++);
+            assert(mix.every(n=>n>=5),"all three forms are represented");
+            if(!night)assert.deepEqual(mix,data.counts);
+            assert(count(shape.leaf)+count(shape.bark)+count(shape.terrain)<data.baseline[Number(night)]);
+        }
+    }
 });
