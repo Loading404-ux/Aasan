@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -25,7 +26,7 @@ import { computeGuestSummary } from "@/lib/guest-csv";
 import { listAvoidPairModes, updateAvoidPairMode, type AvoidPairMode } from "@/lib/avoid-pair-modes";
 import { DEFAULT_RULE_PACK } from "@/engine/rules";
 import type { RulePack } from "@/engine/models";
-import { FriendZone, useEventStore } from "@/store/useEventStore";
+import { type ChildSpacingConfig, FriendZone, useEventStore } from "@/store/useEventStore";
 
 type RuleTabId = "elders" | "families" | "venue";
 
@@ -158,12 +159,22 @@ const ZONE_OPTIONS: { value: FriendZone; label: string }[] = [
   { value: "parking", label: "Near parking" },
 ];
 
+const CHILD_SPACING_DEFAULT: ChildSpacingConfig = {
+  enabled: false,
+  mode: "soft",
+  target: "open_side",
+  minMeters: 2,
+};
+
 export function RulesStep() {
   const venue = useEventStore((s) => s.venue);
   const guests = useEventStore((s) => s.guests);
   const rules = useEventStore((s) => s.rules);
   const updateRuleRow = useEventStore((s) => s.updateRuleRow);
   const setFriendGroupZone = useEventStore((s) => s.setFriendGroupZone);
+  const setChildSpacing = useEventStore((s) => s.setChildSpacing);
+  const childSpacing = rules.childSpacing ?? CHILD_SPACING_DEFAULT;
+  const hasChildSpacingTarget = venue.objects.some((object) => object.type === childSpacing.target);
   const setActiveStep = useEventStore((s) => s.setActiveStep);
 
   const summary = useMemo(() => computeGuestSummary(guests), [guests]);
@@ -498,6 +509,85 @@ export function RulesStep() {
           <TabsContent value="venue" className="aasan-fade-up">
             <Card className="py-0 overflow-hidden">
               {renderRuleList(displayRules.filter((r) => r.tab === "venue"))}
+            </Card>
+            <Card className="mt-3 py-0 overflow-hidden">
+              <CardHeader className="border-b border-border px-4 py-3">
+                <div className="flex items-center justify-between gap-4">
+                  <CardTitle id="child-spacing-label" className="text-xs font-semibold">Children away from openings</CardTitle>
+                  <Switch
+                    aria-labelledby="child-spacing-label"
+                    checked={childSpacing.enabled}
+                    onCheckedChange={(enabled) => setChildSpacing({ ...childSpacing, enabled })}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Measured from the seating footprint to the nearest selected opening.
+                </p>
+              </CardHeader>
+              <CardContent className="px-4 py-3">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <span id="child-spacing-target" className="text-xs font-medium">Opening</span>
+                    <Select
+                      value={childSpacing.target}
+                      onValueChange={(target) => {
+                        if (target === "open_side" || target === "gate") setChildSpacing({ ...childSpacing, target });
+                      }}
+                    >
+                      <SelectTrigger aria-labelledby="child-spacing-target" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="open_side">Open Side</SelectItem>
+                        <SelectItem value="gate">Entry Gate</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="child-spacing-meters" className="text-xs font-medium">Minimum distance (m)</label>
+                    <Input
+                      key={childSpacing.minMeters}
+                      id="child-spacing-meters"
+                      type="number"
+                      min={0.1}
+                      max={100}
+                      step={0.1}
+                      defaultValue={childSpacing.minMeters}
+                      onBlur={(event) => {
+                        const value = event.currentTarget.valueAsNumber;
+                        if (!Number.isFinite(value) || value < 0.1 || value > 100) {
+                          event.currentTarget.value = String(childSpacing.minMeters);
+                          return;
+                        }
+                        if (value !== childSpacing.minMeters) setChildSpacing({ ...childSpacing, minMeters: value });
+                      }}
+                      onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <span id="child-spacing-mode" className="text-xs font-medium">Mode</span>
+                    <Select
+                      value={childSpacing.mode}
+                      onValueChange={(mode) => {
+                        if (mode === "soft" || mode === "hard") setChildSpacing({ ...childSpacing, mode });
+                      }}
+                    >
+                      <SelectTrigger aria-labelledby="child-spacing-mode" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="soft">Soft · prefer the minimum</SelectItem>
+                        <SelectItem value="hard">Hard · require the minimum</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                {childSpacing.enabled && !hasChildSpacingTarget && (
+                  <p role="status" className="mt-2 text-xs text-muted-foreground">
+                    No matching opening in this venue. This rule does not apply until you add one.
+                  </p>
+                )}
+              </CardContent>
             </Card>
           </TabsContent>
         </Tabs>

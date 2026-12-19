@@ -24,6 +24,7 @@ import type {
   UnmetPreference,
 } from "./models.ts";
 import { mergeRulePack, precomputeVenueFeatures } from "./rules.ts";
+import { childSpacingTargetLabel, violatesChildSpacing } from "./children-spacing.ts";
 import { verifyPlan } from "./verify.ts";
 
 function mulberry32(seed: number): () => number {
@@ -172,6 +173,7 @@ function canPlaceGroup(
 ): boolean {
   const feat = features[tableId];
   if (!feat || !feat.insideVenue) return false;
+  if (g.hasChild && violatesChildSpacing(rules.childSpacing, feat)) return false;
 
   if (rules.hard.lockedPin && g.pinnedTableId && g.pinnedTableId !== tableId) {
     return false;
@@ -264,6 +266,10 @@ function scoreGroupAtTable(params: {
     } else {
       score -= allW * nearSpeaker;
     }
+  }
+
+  if (group.hasChild && rules.childSpacing?.mode === "soft" && feat.childSpacingClearanceM !== undefined) {
+    score += clamp01(feat.childSpacingClearanceM / rules.childSpacing.minMeters);
   }
 
   // 4. Children away from bar
@@ -494,7 +500,7 @@ export function solveSeating(input: SolveInput): SolveResult {
   const seed = input.seed ?? 42;
   const rules = mergeRulePack(input.rulePack);
 
-  const features = precomputeVenueFeatures(input.venue);
+  const features = precomputeVenueFeatures(input.venue, rules.childSpacing);
   const validTables = input.venue.objects.filter(
     (o) => o.type === "table" && features[o.id]?.insideVenue
   );
@@ -578,6 +584,28 @@ export function solveSeating(input: SolveInput): SolveResult {
     buildGroups(households, input.pins ?? [], maxTableSeats),
     avoidPairs
   );
+
+  if (rules.childSpacing?.mode === "hard") {
+    const spacing = rules.childSpacing;
+    const childGroups = groups.filter((g) => g.hasChild);
+    const childCount = (g: HouseholdGroup) => g.members.filter((m) => m.ageGroup === "child").length;
+    const eligibleTables = validTables.filter((t) => !violatesChildSpacing(spacing, features[t.id]));
+    const empty = new Map<string, HouseholdGroup[]>();
+    const noTable = childGroups.filter((g) => !eligibleTables.some((t) =>
+      canPlaceGroup(g, t.id, empty, features, avoidPairs, rules)));
+    const provenShortfall = Math.max(
+      noTable.reduce((n, g) => n + childCount(g), 0),
+      childGroups.reduce((n, g) => n + childCount(g), 0) - eligibleTables.reduce((n, t) => n + (t.seats ?? 0), 0)
+    );
+    if (eligibleTables.length < validTables.length && provenShortfall > 0) {
+      return {
+        ok: false,
+        status: "impossible",
+        brokenRule: "child_spacing",
+        message: `At least ${provenShortfall} ${provenShortfall === 1 ? "child cannot" : "children cannot"} be seated with the ${spacing.minMeters} m minimum from ${childSpacingTargetLabel(spacing.target)} and the other active rules. No constraints were relaxed.`,
+      };
+    }
+  }
 
   const dietProfiles = new Map<string, HouseholdDietProfile>();
   for (const hh of households) {
@@ -669,7 +697,9 @@ export function solveSeating(input: SolveInput): SolveResult {
     return {
       ok: false,
       status: "no_valid_plan_found",
-      message: "No valid plan found within search restarts.",
+      message: rules.childSpacing?.mode === "hard"
+        ? "No plan meeting all hard rules was found within search restarts. The search did not prove a child seating shortfall."
+        : "No valid plan found within search restarts.",
     };
   }
 
@@ -844,7 +874,7 @@ export function replanSeating(input: ReplanInput): ReplanResult {
   const start = Date.now();
   const timeBudgetMs = input.timeBudgetMs ?? 8000;
   const rules = mergeRulePack(input.rulePack);
-  const features = precomputeVenueFeatures(input.venue);
+  const features = precomputeVenueFeatures(input.venue, rules.childSpacing);
   const validTables = input.venue.objects.filter(
     (o) => o.type === "table" && features[o.id]?.insideVenue
   );

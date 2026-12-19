@@ -87,7 +87,15 @@ export interface TagRule {
   reasonCode: string;
 }
 
+export interface ChildSpacingRule {
+  mode: "soft" | "hard";
+  target: "open_side" | "gate";
+  minMeters: number;
+  seatPaddingM?: number;
+}
+
 export interface RulePack {
+  childSpacing?: ChildSpacingRule;
   hard: {
     capacity: boolean;
     avoidPair: boolean;
@@ -120,6 +128,7 @@ export interface TableFeatures {
   warmthOverride: "auto" | "warm" | "cold";
   wheelchairRouteClear: boolean;
   minDistByType: Partial<Record<VenueObjectType, number>>;
+  childSpacingClearanceM?: number;
 }
 
 export interface HouseholdGroup {
@@ -148,7 +157,7 @@ export interface UnmetPreference {
 }
 
 export interface HardViolation {
-  rule: "capacity" | "avoid_pair" | "wheelchair" | "locked_pin" | "child_with_adult" | "missing_table";
+  rule: "capacity" | "avoid_pair" | "wheelchair" | "locked_pin" | "child_with_adult" | "child_spacing" | "missing_table";
   message: string;
   tableId?: string;
   groupId?: string;

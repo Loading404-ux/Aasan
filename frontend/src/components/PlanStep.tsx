@@ -86,6 +86,7 @@ export function PlanStep() {
   const guestErrors = useEventStore((s) => s.guestErrors);
   const hasUnknownHinglishCount = useEventStore((s) => s.hasUnknownHinglishCount);
   const rules = useEventStore((s) => s.rules);
+  const seatPaddingM = useEventStore((s) => s.clearances.chairDepth);
   const latestPlan = useEventStore((s) => s.latestPlan);
   const latestVerify = useEventStore((s) => s.latestVerify);
   const setLatestPlan = useEventStore((s) => s.setLatestPlan);
@@ -164,7 +165,16 @@ export function PlanStep() {
         reasonCode: "FRIEND_GROUP_ZONE",
       }));
 
+    const spacing = rules.childSpacing;
     return {
+      ...(spacing?.enabled ? {
+        childSpacing: {
+          mode: spacing.mode,
+          target: spacing.target,
+          minMeters: spacing.minMeters,
+          seatPaddingM,
+        },
+      } : {}),
       hard: { capacity: true, avoidPair: true, wheelchair: true, lockedPin: true },
       soft,
       tagRules,

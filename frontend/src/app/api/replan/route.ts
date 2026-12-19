@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { InvalidChildSpacingError } from "@/engine/children-spacing";
 import { replanSeating } from "@/engine/solver";
 import { ReplanInput } from "@/engine/models";
 
@@ -47,7 +48,10 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json(result, { status: result.ok ? 200 : 422 });
-  } catch {
+  } catch (error) {
+    if (error instanceof InvalidChildSpacingError) {
+      return NextResponse.json({ ok: false, status: "invalid_input", message: error.message }, { status: 400 });
+    }
     return NextResponse.json(
       { ok: false, status: "invalid_json", message: "Invalid JSON request body." },
       { status: 400 }

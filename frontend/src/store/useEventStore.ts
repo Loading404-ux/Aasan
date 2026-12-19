@@ -23,7 +23,7 @@ import {
   MainAisle,
   reflowAutoTables,
 } from "@/lib/table-layout";
-import type { RulePack, SolvePlan } from "@/engine/models";
+import type { ChildSpacingRule, RulePack, SolvePlan } from "@/engine/models";
 
 export type WorkflowStep = "venue" | "guests" | "tables" | "rules" | "plan";
 
@@ -79,7 +79,12 @@ export interface TablesDraft {
   fitMessage: string | null;
 }
 
+export interface ChildSpacingConfig extends Omit<ChildSpacingRule, "seatPaddingM"> {
+  enabled: boolean;
+}
+
 export interface RulesConfig {
+  childSpacing?: ChildSpacingConfig;
   rows: RuleRowItem[];
   friendGroupZones: Record<string, FriendZone>;
 }
@@ -130,6 +135,7 @@ interface EventStoreState {
 
   updateRuleRow: (id: string, patch: Partial<RuleRowItem>) => void;
   setFriendGroupZone: (group: string, zone: FriendZone) => void;
+  setChildSpacing: (config: ChildSpacingConfig) => void;
   setLatestPlan: (
     plan: SolvePlan | null,
     verify?: { valid: boolean; violationCount: number } | null
@@ -366,6 +372,14 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
           r.id === id ? { ...r, ...patch, enabled: r.type === "hard" ? true : patch.enabled ?? r.enabled } : r
         ),
       },
+    })),
+
+  setChildSpacing: (config) =>
+    set((state) => ({
+      rules: { ...state.rules, childSpacing: config },
+      ...(state.rules.childSpacing?.enabled || config.enabled
+        ? { latestPlan: null, latestVerify: null }
+        : {}),
     })),
 
   setFriendGroupZone: (group, zone) =>
