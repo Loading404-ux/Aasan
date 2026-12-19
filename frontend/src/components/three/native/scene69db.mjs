@@ -2124,11 +2124,11 @@ function squareWeddingChair() {
 function aasanNativeDiningFlowerScope(setting,search){
     const q=new URLSearchParams(search);
     if(q.get("reference-venue")!=="1"||q.get("native-dining-ivory-flowers")!=="1")return false;
-    return setting==="lawn"?"garden":setting==="hall"?"hall":"outside";
+    return setting==="lawn"?"garden":setting==="hall"?"hall":setting==="open"?"open":"outside";
 }
 
 function aasanNativeDiningFlowerFit(scope,o,round,rr,w,d,heatColor){
-    if((scope!=="garden"&&scope!=="hall")||o.type!=="table"||o.shape==="seat"||!(o.seats??4)||heatColor)return false;
+    if((scope!=="garden"&&scope!=="hall"&&scope!=="open")||o.type!=="table"||o.shape==="seat"||!(o.seats??4)||heatColor)return false;
     // The exact accepted bouquet covers under .38m. On square tables guard the
     // inner table zone beyond the modeled linen/plates/glass layback. Small custom
     // cocktail/service pieces stay on their existing models.
