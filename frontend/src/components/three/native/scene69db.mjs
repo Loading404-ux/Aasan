@@ -1,5 +1,6 @@
 "use client";
 import { splitRoutedWalkway } from "./venueRoutes.mjs";
+import { clampOverview, finishInstanceMatrices, frameOverview, setPanelVisibility } from "./sceneLifecycle.mjs";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls as OrbitControls_OrbitControls } from "@react-three/drei";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -683,7 +684,7 @@ function aasanOpenRoyalV13Raw(shape){
         }
         const rearX=(s)=>s*.5;
         for(const side of [-1,1]){
-            const f=side<0?0:3, B=profile.map(([y,z,c])=>list([rearX(side),y-.5,-.5],pal(c),.877));
+            const f=side<0?0:3, B=profile.map(([y,,c])=>list([rearX(side),y-.5,-.5],pal(c),.877));
             for(let j=0;j<B.length-1;j++){
                 const a=j*4+f,b=a+4;
                 if(side<0){tri(a,b,B[j+1]);tri(a,B[j+1],B[j]);}
@@ -1114,6 +1115,7 @@ function gardenPavilionParts(w, d, openFocal = false, referenceVenueEligibleCere
 }
 
 function referenceStageParts(width, depth, look, gardenDay = false, revealGardenBacking = false, sharedFinish = null) {
+    void gardenDay; // Keep the standalone recipe’s positional argument contract.
     if (!Number.isFinite(width) || !Number.isFinite(depth) || width <= 0 || depth <= 0)
         return [];
     const result = [];
@@ -1150,7 +1152,6 @@ function referenceStageParts(width, depth, look, gardenDay = false, revealGarden
         last.yaw = Math.atan2(dx, dz);
         last.pitch = Math.atan2(Math.hypot(dx, dz), dy);
     }
-    const swagPink = "#b9698a", swagIvory = "#ebdfcb";
     if (look === "gilded-ceremony") {
         const finish=sharedFinish?.role==="gilded"?sharedFinish.palette:null;
         b(0, .12, -.054, .986, .24, .89, "#765342", false, "runner");
@@ -1432,7 +1433,7 @@ function aasanReceptionRaw(shape){
     return {xyz,rgb,index};
 }
 
-function aasanReceptionPush(parts,w,d,g){
+function aasanReceptionPush(parts,w,d){
     const limitX=w*.499,limitZ=d*.499;
     return (shape,p,s,color,roll=0,yaw=0,texture)=>{
         if(Math.abs(p[0])+s[0]*.5>limitX||Math.abs(p[2])+s[2]*.5>limitZ)return;
@@ -4422,8 +4423,7 @@ function Shadows({ venue }) {
             q.setFromAxisAngle(axis, -(o.rotation ?? 0) * Math.PI / 180).multiply(flat);
             mesh.current?.setMatrixAt(i, m.compose(p, q, s));
         });
-        mesh.current.instanceMatrix.needsUpdate = true;
-        mesh.current.computeBoundingSphere();
+        finishInstanceMatrices(mesh.current);
         invalidate();
     }, [invalidate, solid]);
     if (!solid.length)
@@ -4894,7 +4894,7 @@ function aasanGardenReferenceChairParts(parts,each,link,day,selected,theme,cloth
     const backWidth=cap?.s[0]??solidBack?.s[0]??(theme.label==="Ivory Garden"?.38:.405),z=.162;
     const keep=[...feet,...rails.map(p=>({...p,shape:"garden-stock-chair-chamfer"})),
       ...(seatBox?[{...seatBox,shape:"garden-stock-chair-chamfer"}]:[]),{...pad,shape:"garden-chair-v7-pad"}];
-    const inset=Math.min(.171,backWidth*.5-.012),joint=.048;
+    const inset=Math.min(.171,backWidth*.5-.012);
     const crestH=day?.066:.070;
     each([0,oldTop-crestH*.5,z],[backWidth,crestH,Math.min(.056,cap?.s[2]??.054)],finish,"garden-chair-v7-crest");
     const upper=oldTop-.033,lower=padY-.047;
@@ -5430,7 +5430,7 @@ function aasanHallPerimeterSlot(venue,i,j,x,span,n,useFloorReceiver=false){
     // the recessed stage or overlapping dance floor. Robust against altered fixtures:
     // a conservative X/Z cap includes any admitted light (end-plane cone extent).
     const center=[x+off,wallZ+spot.position[2]], delta=spot.target.map((v,k)=>v-spot.position[k]);
-    const l=Math.hypot(...delta), ux=delta[0]/l, uz=delta[2]/l, tan=Math.tan(spot.angle), L=spot.distance;
+    const l=Math.hypot(...delta), ux=delta[0]/l, uz=delta[2]/l, L=spot.distance;
     // For vector radius<=L, max horizontal displacement is bounded by
     // cos(theta)*axis +/- sin(theta) times the orthogonal component.
     const bounds=(u)=>[Math.min(0,(u*Math.cos(spot.angle)-Math.sqrt(1-u*u)*Math.sin(spot.angle))*L),
@@ -5774,7 +5774,7 @@ function Hall({ venue, eye, top, reference, night, garment=false }) {
                 continue;
             const side = i < 2;
             const axis = i % 2 === 0 ? camera.position.z - d / 2 : camera.position.x - w / 2;
-            group.visible = eye || (!top && (side ? axis >= 0 : axis < 0));
+            setPanelVisibility(group, eye || (!top && (side ? axis >= 0 : axis < 0)));
         }
     });
     return (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [hallDay && eye && !top && gateway !== 1 && (0,jsx_runtime.jsx)(HallBaySun, { venue: venue, entryZ: gate?.y ?? d * .76 }), walls.map(({ h, loc }, i) => {
@@ -5962,7 +5962,7 @@ function openAtmosphereRequested(){
  return openWeddingGroveRefined()&&new URLSearchParams(aasanOwnerFeatureSearch()).get("open-atmosphere-pass")==="1";
 }
 
-function openWeddingGroveSamples(w,d){
+function openWeddingGroveSamples(w){
  const rand=i=>.5+.5*Math.sin(i*4.873+Math.sin(i*7.69)*4.13);
  const specs=[];
  if(openWeddingGroveRefined()){
@@ -7828,7 +7828,7 @@ function squareGuestLinenGeometry(shape) {
     };
     const slope=(a)=>.86*Math.sin(2*a+phase)+.39*Math.cos(5*a+.52)+.21*Math.sin(3*a-1.18);
     const hem=(a)=>floor+.014*(.5+.5*Math.cos(4*a+phase))+.012*(.5+.5*Math.sin(3*a-.61))+.016*pleat(a,1)+(soft?.019*(.5+.5*Math.cos(2*a+.7)):0);
-    function weightedHang(a,v,inset,flared,eased,slopeValue,bias){
+    function weightedHang(a,v,inset,flared,eased,slopeValue){
         // Gravity keeps the cloth hem mostly level. One longer slant and two short,
         // uneven gathers take up slack without a periodic scallop on every fold.
         const distance=(to)=>Math.atan2(Math.sin(a-to),Math.cos(a-to));
@@ -8038,7 +8038,7 @@ function roundGuestWeightedLinenGeometry(refined=false){
     for(let j=0;j<n;j++)ix.push(0,last+j,last+(j+1)%n);
     const edge=refined?[[.87,.88,0],[.932,.879,.14],[.967,.875,.39],[.984,.866,.68]]:[[.87,.88,0],[.928,.879,.14],[.961,.875,.39],[.981,.868,.68]];
     for(const [r,y,k] of edge){
-        const next=ring(a=>{const [rr,_,d]=shoulder(a);return [r+.55*k*(rr-.991),y+.003*k*d];});
+        const next=ring(a=>{const [rr,,d]=shoulder(a);return [r+.55*k*(rr-.991),y+.003*k*d];});
         stitch(last,next);last=next;
     }
     for(const v of [0,.025,.056,.092,.137,.202,.278,.366,.46,.55,.64,.74,.828,.891,.937,.973,1]){
@@ -8239,7 +8239,7 @@ function wingBotanySurface(shape) {
 }
 
 function wingBotanyParts(w,d,day,side) {
-    const fit=Math.min(1,w/5,d/3), deck=day?.278:.246, out=[], tau=2*Math.PI;
+    const fit=Math.min(1,w/5,d/3), deck=day?.278:.246, out=[];
     const push=(shape,p,s,color,yaw=0,pitch=0,roll=0)=>out.push({shape,p,s,color,yaw,pitch,roll,glow:false});
     const green=["#39513a","#546944","#687854","#748660"];
     const pink=["#b76467","#c88178","#d6a19c","#e5c2b3","#ead7c4"];
@@ -8671,6 +8671,7 @@ function organicSurface(shape,refinedRoundLinen=false) {
 
 function Batch({ parts, pickSeat, inspect, occupiedPaver }) {
     const ref = (0,react.useRef)(null);
+    const attachInstances = (0,react.useCallback)(mesh => { ref.current = mesh; }, []);
     const invalidate = useThree(s => s.invalidate);
     const first = parts[0];
     const stationFinishing=first.texture?.startsWith("station-");
@@ -8715,7 +8716,7 @@ function Batch({ parts, pickSeat, inspect, occupiedPaver }) {
         (first.shape === "box" || first.shape === "cylinder" || first.shape === "sphere" || Boolean(chairChamfer)) && parts.some(p => p.p[1] > .18);
     const mandapSilk = first.shape === "mandapGatheredSwag" || first.shape === "mandapBiasRibbon";
     const roundFabric = aasanIvoryDiningLinenParts(first.shape) || first.shape==="round-banquet-weighted-linen" || first.shape==="round-banquet-single-linen";
-    return ((0,jsx_runtime.jsxs)("instancedMesh", { ref: ref, args: [undefined, undefined, parts.length], castShadow: Boolean(bfTimber || (stationFinishing&&!stationGlazing) || serviceCloth || hallCasts) || casts || first.shape==="open-royal-v13-column" || hasWingBotany(first.shape) || roundFabric || isSquareGuestLinen(first.shape) || first.shape === "canopySilk" || mandapSilk, receiveShadow: Boolean(bfTimber || (stationFinishing&&!stationGlazing) || serviceCloth || first.shape==="planner-upholstered" || hallCasts) || casts || aasanOpenRoyalV13Part(first.shape) || aasanReceptionShape(first.shape) || hasWingBotany(first.shape) || roundFabric || isSquareGuestLinen(first.shape) || isGardenSoftPart(first.shape) || first.shape === "canopySilk" || mandapSilk || first.shape === "squareHangingLinen" || first.shape === "squareHangingHem", onClick: first.seat || first.inspectId ? (event) => {
+    return ((0,jsx_runtime.jsxs)("instancedMesh", { ref: attachInstances, args: [undefined, undefined, parts.length], castShadow: Boolean(bfTimber || (stationFinishing&&!stationGlazing) || serviceCloth || hallCasts) || casts || first.shape==="open-royal-v13-column" || hasWingBotany(first.shape) || roundFabric || isSquareGuestLinen(first.shape) || first.shape === "canopySilk" || mandapSilk, receiveShadow: Boolean(bfTimber || (stationFinishing&&!stationGlazing) || serviceCloth || first.shape==="planner-upholstered" || hallCasts) || casts || aasanOpenRoyalV13Part(first.shape) || aasanReceptionShape(first.shape) || hasWingBotany(first.shape) || roundFabric || isSquareGuestLinen(first.shape) || isGardenSoftPart(first.shape) || first.shape === "canopySilk" || mandapSilk || first.shape === "squareHangingLinen" || first.shape === "squareHangingHem", onClick: first.seat || first.inspectId ? (event) => {
             if (event.delta > 5 || event.instanceId === undefined)
                 return;
             const item = parts[event.instanceId];
@@ -8754,30 +8755,14 @@ function OverviewCamera({ width, depth, height, top }) {
         const c = controls.current;
         if (!c)
             return;
-        const direction = new three_core_Vector3(...(top ? [0, 1, .0001] : [.61, .74, .70])).normalize();
-        const fit = overviewFit(width, depth, height, fov, aspect, [direction.x, direction.y, direction.z]);
-        c.target.set(...target);
-        camera.position.copy(c.target).addScaledVector(direction, fit);
-        const overview = c.object;
-        if (overview instanceof PerspectiveCamera && overview.far < fit + Math.max(width, depth)) {
-            overview.far = fit + Math.max(width, depth) * 2;
-            overview.updateProjectionMatrix();
-        }
-        c.maxDistance = fit;
-        c.update();
+        frameOverview(c, camera, target, top, width, depth, height, fov, aspect, overviewFit);
         invalidate();
     }, [camera, width, depth, height, fov, aspect, top, target, invalidate]);
     const clamp = () => {
         const c = controls.current;
         if (!c)
             return;
-        const v = offset.current.subVectors(camera.position, c.target);
-        const fit = overviewFit(width, depth, height, fov, aspect, [v.x, v.y, v.z]);
-        c.maxDistance = fit;
-        if (v.length() > fit) {
-            camera.position.copy(c.target).add(v.setLength(fit));
-            camera.lookAt(c.target);
-        }
+        clampOverview(c, camera, offset.current, width, depth, height, fov, aspect, overviewFit);
     };
     return (0,jsx_runtime.jsx)(OrbitControls_OrbitControls, { ref: controls, target: target, enableRotate: !top, enablePan: false, enableZoom: true, minDistance: 1.5, maxPolarAngle: Math.PI / 2 - .025, onChange: clamp });
 }

@@ -1,5 +1,8 @@
 # 3D contract report: Phase 1, first independently testable slice
 
+**Most recent local verification:** production `npm run build`, frontend TypeScript, and full frontend ESLint pass. Owner-approved Playwright 1.66.1 was installed only in the isolated local clone with `--no-save --package-lock=false`; manifest and lock bytes were unchanged by that installation. Fresh environments still need the test dependency before running the existing checked-in UI spec. Engine 10/10 and layout 8/8 pass. Explicit native Three lifecycle boundaries and callback refs removed React lint errors without disables; Hall Day and Open Night exact-layout Chrome captures remained byte-identical. This correction also preserves 250 exact before/after venue recipe outputs. Historical blockers below refer to the earlier checkpoint.
+
+
 **Fact:** baseline tracked main 511bed112ab8d228278350ed69cd9c8e6b36798b.
 **Fact:** no engine, API, shared types, state, CSS, layout, page or steps changed. No package/lockfile change and no install. Existing Next 16.5.3 and React 19.3.1 are used (`frontend/package.json:22–25`).
 **Assumption:** per-object heights and fill colors are visual presentation defaults, not measured geometry. The overhead perspective fixture validates venue data, not standalone photographic realism.

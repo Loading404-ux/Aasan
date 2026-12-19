@@ -851,6 +851,7 @@ function gardenPavilionParts(w, d, openFocal = false, referenceVenueEligibleCere
 }
 
 function referenceStageParts(width, depth, look, gardenDay = false, revealGardenBacking = false, sharedFinish = null) {
+    void gardenDay; // Keep the standalone recipe’s positional argument contract.
     if (!Number.isFinite(width) || !Number.isFinite(depth) || width <= 0 || depth <= 0)
         return [];
     const result = [];
@@ -887,7 +888,6 @@ function referenceStageParts(width, depth, look, gardenDay = false, revealGarden
         last.yaw = Math.atan2(dx, dz);
         last.pitch = Math.atan2(Math.hypot(dx, dz), dy);
     }
-    const swagPink = "#b9698a", swagIvory = "#ebdfcb";
     if (look === "gilded-ceremony") {
         const finish=sharedFinish?.role==="gilded"?sharedFinish.palette:null;
         b(0, .12, -.054, .986, .24, .89, "#765342", false, "runner");
@@ -1071,7 +1071,7 @@ const AASAN_RECEPTION_FINISH_IDS=Object.freeze([
     "saffron-reception-v4","rose-atelier","heritage-salon","satin-gallery"
 ]);
 
-function aasanReceptionPush(parts,w,d,g){
+function aasanReceptionPush(parts,w,d){
     const limitX=w*.499,limitZ=d*.499;
     return (shape,p,s,color,roll=0,yaw=0,texture)=>{
         if(Math.abs(p[0])+s[0]*.5>limitX||Math.abs(p[2])+s[2]*.5>limitZ)return;
@@ -3125,7 +3125,7 @@ function aasanGardenReferenceChairParts(parts,each,link,day,selected,theme,cloth
     const backWidth=cap?.s[0]??solidBack?.s[0]??(theme.label==="Ivory Garden"?.38:.405),z=.162;
     const keep=[...feet,...rails.map(p=>({...p,shape:"garden-stock-chair-chamfer"})),
       ...(seatBox?[{...seatBox,shape:"garden-stock-chair-chamfer"}]:[]),{...pad,shape:"garden-chair-v7-pad"}];
-    const inset=Math.min(.171,backWidth*.5-.012),joint=.048;
+    const inset=Math.min(.171,backWidth*.5-.012);
     const crestH=day?.066:.070;
     each([0,oldTop-crestH*.5,z],[backWidth,crestH,Math.min(.056,cap?.s[2]??.054)],finish,"garden-chair-v7-crest");
     const upper=oldTop-.033,lower=padY-.047;
@@ -3254,7 +3254,7 @@ function roundGuestLinenRequested(){
 }
 
 function wingBotanyParts(w,d,day,side) {
-    const fit=Math.min(1,w/5,d/3), deck=day?.278:.246, out=[], tau=2*Math.PI;
+    const fit=Math.min(1,w/5,d/3), deck=day?.278:.246, out=[];
     const push=(shape,p,s,color,yaw=0,pitch=0,roll=0)=>out.push({shape,p,s,color,yaw,pitch,roll,glow:false});
     const green=["#39513a","#546944","#687854","#748660"];
     const pink=["#b76467","#c88178","#d6a19c","#e5c2b3","#ead7c4"];
