@@ -6,6 +6,7 @@ import {
   getObjectFacing,
   getObjectHalfExtents,
   getRoundTableRadius,
+  isRoutedAisle,
 } from "@/lib/venue-utils";
 
 export type LayoutStyle = "tidy" | "compact";
@@ -890,6 +891,15 @@ export function detectOutOfBounds(
 
   for (const obj of venue.objects) {
     const label = obj.label?.trim() || obj.id;
+    if (isRoutedAisle(obj)) {
+      if (obj.points?.some(({ x, y }) =>
+        !Number.isFinite(x) || !Number.isFinite(y) ||
+        x < -eps || x > venue.width + eps || y < -eps || y > venue.depth + eps
+      )) {
+        items.push({ id: obj.id, type: obj.type, label, reason: "Aisle centerline outside venue bounds" });
+      }
+      continue;
+    }
     if (obj.anchor) {
       const halfSpan = obj.r !== undefined ? obj.r : (obj.w ?? 2) / 2;
       const wall = obj.anchor.wall;

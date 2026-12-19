@@ -417,7 +417,13 @@ export function clampToVenue(obj: VenueObject, venueWidth: number, venueDepth: n
   };
 }
 
+/** Routed paths are centerline corridors, not rectangular obstacles. */
+export function isRoutedAisle(obj: VenueObject): boolean {
+  return obj.type === "path" && obj.kind === "aisle" && (obj.points?.length ?? 0) >= 2;
+}
+
 export function detectOverlaps(objects: VenueObject[]): Set<string> {
+  objects = objects.filter((obj) => !isRoutedAisle(obj));
   const overlapping = new Set<string>();
   for (let i = 0; i < objects.length; i++) {
     for (let j = i + 1; j < objects.length; j++) {

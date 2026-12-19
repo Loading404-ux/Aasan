@@ -10,12 +10,14 @@ import {
   clampToVenue,
   DEFAULT_VENUE,
   generateNextId,
+  isRoutedAisle,
   isWallObjectType,
 } from "@/lib/venue-utils";
 import { generateSyntheticGuests } from "@/lib/guest-csv";
 import {
   ClearanceConfig,
   DEFAULT_CLEARANCES,
+  aislesToPathObjects,
   generateTableLayout,
   LayoutStyle,
   MainAisle,
@@ -417,7 +419,11 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
   }) => {
     const state = get();
     const activeClearances = clearances ?? state.clearances;
-    const baseVenue = venueOverride ?? state.venue;
+    const sourceVenue = venueOverride ?? state.venue;
+    const baseVenue = {
+      ...sourceVenue,
+      objects: sourceVenue.objects.filter((obj) => !(obj.auto && isRoutedAisle(obj))),
+    };
     const safeSeats = Math.max(2, seatsPerTable);
     const safeGuests = Math.max(0, guestCount);
     const safeBuffer = Math.max(0, bufferPercent);
@@ -472,7 +478,13 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
       return {
         history: [...state.history.slice(-29), state.venue],
         future: [],
-        venue: state.draft.venue,
+        venue: {
+          ...state.draft.venue,
+          objects: [
+            ...state.draft.venue.objects.filter((obj) => !(obj.auto && isRoutedAisle(obj))),
+            ...aislesToPathObjects(state.draft.aisles),
+          ],
+        },
         draft: null,
         selectedId: null,
         reflowNotice: null,
