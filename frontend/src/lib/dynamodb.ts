@@ -4,7 +4,7 @@ import {
   GetCommand,
   PutCommand,
 } from "@aws-sdk/lib-dynamodb";
-import { getAwsConfigStatus } from "@/lib/aws-config";
+import { getAwsConfigStatus, getAwsCredentials } from "@/lib/aws-config";
 
 export interface StoredEventRecord {
   eventId: string;
@@ -21,7 +21,11 @@ function getDocClient(): { doc: DynamoDBDocumentClient; tableName: string } {
   if (!cfg.region) {
     throw new Error("AWS_REGION is not configured.");
   }
-  const raw = new DynamoDBClient({ region: cfg.region });
+  const credentials = getAwsCredentials(cfg);
+  const raw = new DynamoDBClient({
+    region: cfg.region,
+    ...(credentials ? { credentials } : {}),
+  });
   const doc = DynamoDBDocumentClient.from(raw, {
     marshallOptions: { removeUndefinedValues: true },
   });

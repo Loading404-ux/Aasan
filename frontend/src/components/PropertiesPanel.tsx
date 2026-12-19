@@ -131,10 +131,10 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
         : paletteDescription;
 
   return (
-    <aside className="aasan-float-panel w-full md:w-72 shrink-0 p-4 flex flex-col gap-3 overflow-y-auto">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-bold text-ink">
+    <aside className="aasan-float-panel w-full md:w-72 shrink-0 min-h-0 flex flex-col overflow-hidden">
+      <div className="shrink-0 flex items-start justify-between gap-2 px-4 pt-4 pb-2">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-ink truncate">
             {selectedObject.label || selectedObject.id}
           </h2>
           <p className="text-xs text-muted-foreground capitalize">
@@ -142,28 +142,29 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
           </p>
         </div>
         {isOverlapping && (
-          <Badge variant="destructive">Overlap</Badge>
+          <Badge variant="destructive" className="shrink-0">Overlap</Badge>
         )}
       </div>
 
-      <div className="space-y-1">
-        <Label htmlFor="obj-label" className="text-xs">Name / Label</Label>
-        <Input
-          id="obj-label"
-          type="text"
-          placeholder={selectedObject.id}
-          value={selectedObject.label ?? ""}
-          onChange={(e) => updateField({ label: e.target.value })}
-          className="h-8 text-xs bg-card"
-        />
-      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-3 space-y-3">
+        <div className="space-y-1">
+          <Label htmlFor="obj-label" className="text-xs">Name / Label</Label>
+          <Input
+            id="obj-label"
+            type="text"
+            placeholder={selectedObject.id}
+            value={selectedObject.label ?? ""}
+            onChange={(e) => updateField({ label: e.target.value })}
+            className="h-8 text-xs bg-card"
+          />
+        </div>
 
-      <Accordion
-        multiple
-        defaultValue={["position", "size", "seating", "advanced"]}
-        className="space-y-1"
-      >
-        <AccordionItem value="position" className="rounded-lg border border-border bg-card px-3">
+        <Accordion
+          multiple
+          defaultValue={["position", "size", "seating", "advanced"]}
+          className="shrink-0 overflow-visible rounded-none border-0 space-y-2"
+        >
+          <AccordionItem value="position" className="overflow-hidden rounded-xl border border-border bg-card">
           <AccordionTrigger className="py-2.5 text-xs font-semibold">Position</AccordionTrigger>
           <AccordionContent className="pb-3 space-y-2">
             <div className="grid grid-cols-2 gap-2">
@@ -357,7 +358,7 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="size" className="rounded-lg border border-border bg-card px-3">
+        <AccordionItem value="size" className="overflow-hidden rounded-xl border border-border bg-card">
           <AccordionTrigger className="py-2.5 text-xs font-semibold">Size</AccordionTrigger>
           <AccordionContent className="pb-3">
             {selectedObject.r !== undefined ? (
@@ -405,7 +406,7 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
         </AccordionItem>
 
         {selectedObject.type === "table" && (
-          <AccordionItem value="seating" className="rounded-lg border border-border bg-card px-3">
+          <AccordionItem value="seating" className="overflow-hidden rounded-xl border border-border bg-card">
             <AccordionTrigger className="py-2.5 text-xs font-semibold">Seating</AccordionTrigger>
             <AccordionContent className="pb-3 space-y-2.5">
               <div className="grid grid-cols-2 gap-2">
@@ -470,7 +471,7 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
           selectedObject.type === "open_side" ||
           selectedObject.type === "buffet" ||
           selectedObject.type === "table") && (
-          <AccordionItem value="advanced" className="rounded-lg border border-border bg-card px-3">
+          <AccordionItem value="advanced" className="overflow-hidden rounded-xl border border-border bg-card">
             <AccordionTrigger className="py-2.5 text-xs font-semibold">Advanced</AccordionTrigger>
             <AccordionContent className="pb-3 space-y-2.5">
               {(selectedObject.type === "gate" || selectedObject.type === "open_side") && (
@@ -494,12 +495,67 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
                     }}
                   >
                     <SelectTrigger className="h-8 w-full text-xs">
-                      <SelectValue />
+                      <SelectValue>
+                        {(() => {
+                          const s = selectedObject.serves ?? "both";
+                          if (s === "veg") {
+                            return (
+                              <span className="inline-flex items-center gap-1.5 text-green-700 font-medium">
+                                <span className="inline-flex size-3.5 items-center justify-center rounded-[2px] border border-green-600">
+                                  <span className="size-1.5 rounded-full bg-green-600" />
+                                </span>
+                                Veg
+                              </span>
+                            );
+                          }
+                          if (s === "nonveg") {
+                            return (
+                              <span className="inline-flex items-center gap-1.5 text-red-700 font-medium">
+                                <span className="inline-flex size-3.5 items-center justify-center rounded-[2px] border border-red-600">
+                                  <span className="size-0 border-l-[3.5px] border-r-[3.5px] border-b-[6px] border-l-transparent border-r-transparent border-b-red-600" />
+                                </span>
+                                Non-veg
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="inline-flex items-center gap-1.5 text-orange-600 font-medium">
+                              <span className="inline-flex size-3.5 items-center justify-center rounded-[2px] border border-orange-500 gap-[1px]">
+                                <span className="size-1 rounded-full bg-green-600" />
+                                <span className="size-1 rounded-full bg-red-600" />
+                              </span>
+                              Both (Veg &amp; Non-veg)
+                            </span>
+                          );
+                        })()}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent className="bg-card text-foreground border border-border">
-                      <SelectItem value="both">Both (Veg &amp; Non-veg)</SelectItem>
-                      <SelectItem value="veg">Veg</SelectItem>
-                      <SelectItem value="nonveg">Non-veg</SelectItem>
+                      <SelectItem value="both">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="inline-flex size-3.5 items-center justify-center rounded-[2px] border border-orange-500 gap-[1px]">
+                            <span className="size-1 rounded-full bg-green-600" />
+                            <span className="size-1 rounded-full bg-red-600" />
+                          </span>
+                          <span className="text-orange-600 font-medium">Both (Veg &amp; Non-veg)</span>
+                        </span>
+                      </SelectItem>
+                      <SelectItem value="veg">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="inline-flex size-3.5 items-center justify-center rounded-[2px] border border-green-600">
+                            <span className="size-1.5 rounded-full bg-green-600" />
+                          </span>
+                          <span className="text-green-700 font-medium">Veg</span>
+                        </span>
+                      </SelectItem>
+                      <SelectItem value="nonveg">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="inline-flex size-3.5 items-center justify-center rounded-[2px] border border-red-600">
+                            <span className="size-0 border-l-[3.5px] border-r-[3.5px] border-b-[6px] border-l-transparent border-r-transparent border-b-red-600" />
+                          </span>
+                          <span className="text-red-700 font-medium">Non-veg</span>
+                        </span>
+                      </SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -519,8 +575,9 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
           </AccordionItem>
         )}
       </Accordion>
+      </div>
 
-      <div className="mt-auto pt-3 border-t border-border flex flex-col gap-2.5">
+      <div className="shrink-0 px-4 py-3 border-t border-border bg-card/40 flex flex-col gap-2.5">
         {description && (
           <p className="rounded-lg border border-border bg-card/80 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
             {description}

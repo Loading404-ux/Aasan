@@ -1,5 +1,5 @@
 import { BedrockRuntimeClient, ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
-import { getAwsConfigStatus } from "@/lib/aws-config";
+import { getAwsConfigStatus, getAwsCredentials } from "@/lib/aws-config";
 import { explainPlacementFromTemplate } from "@/lib/explain-templates";
 
 export interface ParsedDraftHousehold {
@@ -27,7 +27,11 @@ function getBedrockClient(): { client: BedrockRuntimeClient; modelId: string } |
   if (!cfg.region || !cfg.bedrockModelId) {
     return null;
   }
-  const client = new BedrockRuntimeClient({ region: cfg.region });
+  const credentials = getAwsCredentials(cfg);
+  const client = new BedrockRuntimeClient({
+    region: cfg.region,
+    ...(credentials ? { credentials } : {}),
+  });
   return { client, modelId: cfg.bedrockModelId };
 }
 
@@ -94,7 +98,8 @@ export async function parseHinglishWithBedrock(text: string): Promise<HinglishPa
       households: [],
       questions: [],
       usedLlm: false,
-      warning: "Bedrock is not configured (check AWS_PROFILE, AWS_REGION, BEDROCK_MODEL_ID).",
+      warning:
+        "Bedrock is not configured (check AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, BEDROCK_MODEL_ID).",
     };
   }
 

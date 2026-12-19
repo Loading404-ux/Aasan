@@ -3990,6 +3990,23 @@ function makeParts(o, t, stage, buffet, selected = false, heatColor, selectedSea
                     rosette(x, top + .102, z, .075, i, "#c39882");
                 }
             }
+            if (o.type === "buffet") {
+                const serves = o.serves ?? "both";
+                const borderCol = serves === "veg" ? "#16a34a" : serves === "nonveg" ? "#dc2626" : "#ea580c";
+                const bx = -span * 0.36;
+                const bz = width * 0.32;
+                const bs = 0.24;
+                const by = top + 0.015;
+                // Flat counter badge (visible in top view & orbit)
+                box(P(bx, by, bz), S(bs, 0.025, bs), borderCol);
+                box(P(bx, by + 0.015, bz), S(bs * 0.78, 0.016, bs * 0.78), "#ffffff");
+                if (serves === "both") {
+                    ball(P(bx - bs * 0.16, by + 0.032, bz), S(0.055, 0.024, 0.055), "#16a34a");
+                    ball(P(bx + bs * 0.16, by + 0.032, bz), S(0.055, 0.024, 0.055), "#dc2626");
+                } else {
+                    ball(P(bx, by + 0.032, bz), S(0.085, 0.026, 0.085), borderCol);
+                }
+            }
             break;
         }
         case "gate":

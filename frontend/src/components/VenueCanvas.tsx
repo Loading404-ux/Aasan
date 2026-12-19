@@ -96,6 +96,28 @@ function getObjectColors(obj: VenueObject, isSelected: boolean, isOverlap: boole
         stroke: isSelected ? "#0F6E73" : "#1E1B2E",
         text: "#1E1B2E",
       };
+    case "buffet": {
+      const serves = obj.serves ?? "both";
+      if (serves === "veg") {
+        return {
+          fill: isSelected ? "#16A34A33" : "#16A34A22",
+          stroke: isSelected ? "#0F6E73" : "#16A34A",
+          text: "#15803D",
+        };
+      }
+      if (serves === "nonveg") {
+        return {
+          fill: isSelected ? "#DC262633" : "#DC262622",
+          stroke: isSelected ? "#0F6E73" : "#DC2626",
+          text: "#B91C1C",
+        };
+      }
+      return {
+        fill: isSelected ? "#EA580C33" : "#EA580C22",
+        stroke: isSelected ? "#0F6E73" : "#EA580C",
+        text: "#C2410C",
+      };
+    }
     case "stage":
       return {
         fill: "#E8A31724",

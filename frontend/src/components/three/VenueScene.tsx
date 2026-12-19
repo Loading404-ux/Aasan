@@ -1,7 +1,7 @@
 "use client";
 
-import { Children, isValidElement, useCallback, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, SlidersHorizontal, X } from "lucide-react";
+import { Children, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Maximize2, Minimize2, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -144,25 +144,180 @@ export default function VenueScene(){
     setWalkLocation(undefined);
     setMode("walk");
   }
-  function moveWalk(forward:number,right:number){
-    const sin=Math.sin(walk.yaw), cos=Math.cos(walk.yaw);
-    setWalkLocation(clampWalk(walk.x+.62*(forward*sin-right*cos),walk.z+.62*(forward*cos+right*sin)));
-  }
-  function onWalkKey(event:KeyboardEvent<HTMLDivElement>){
-    if(mode!=="walk"||event.target!==event.currentTarget)return;
-    const key=event.key.toLowerCase();
-    const step={
-      w:[1,0],arrowup:[1,0],s:[-1,0],arrowdown:[-1,0],
-      a:[0,-1],arrowleft:[0,-1],d:[0,1],arrowright:[0,1],
-    }[key];
-    if(step){
-      event.preventDefault();
-      moveWalk(step[0],step[1]);
-    }else if(key==="q"||key==="e"){
-      event.preventDefault();
-      setLookOffset(old=>old+(key==="q"?.19:-.19));
+  const nearestSeat = useMemo(() => {
+    if (mode !== "walk") return null;
+    let best: { id: string; label: string; dist: number } | null = null;
+    for (const o of venue.objects) {
+      if (o.type !== "table") continue;
+      const dist = Math.hypot(o.x - walk.x, o.y - walk.z);
+      const reach = (o.r ?? Math.max(o.w ?? 1, o.d ?? 1) / 2) + 1.8;
+      if (dist <= reach && (!best || dist < best.dist)) {
+        best = { id: o.id, label: o.label?.trim() || o.id, dist };
+      }
     }
+    return best;
+  }, [mode, venue.objects, walk.x, walk.z]);
+
+  const nearestSeatRef = useRef(nearestSeat);
+  nearestSeatRef.current = nearestSeat;
+
+  const keysRef = useRef<Set<string>>(new Set());
+  const yawRef = useRef(walk.yaw);
+  const spawnRef = useRef(spawn);
+  const clampWalkRef = useRef(clampWalk);
+  yawRef.current = walk.yaw;
+  spawnRef.current = spawn;
+  clampWalkRef.current = clampWalk;
+
+  function moveWalk(forward:number,right:number){
+    const sin=Math.sin(yawRef.current), cos=Math.cos(yawRef.current);
+    setWalkLocation(prev => {
+      const currX = prev?.x ?? spawnRef.current.x;
+      const currZ = prev?.z ?? spawnRef.current.z;
+      return clampWalkRef.current(currX+.62*(forward*sin-right*cos),currZ+.62*(forward*cos+right*sin));
+    });
   }
+  useEffect(()=>{
+    if(mode==="chair"){
+      keysRef.current.clear();
+      function handleStand(event:globalThis.KeyboardEvent){
+        const target=event.target as HTMLElement|null;
+        if(target&&(target.tagName==="INPUT"||target.tagName==="TEXTAREA"||target.tagName==="SELECT"||target.isContentEditable))return;
+        if(event.key.toLowerCase()==="e"){
+          event.preventDefault();
+          setMode("walk");
+        }
+      }
+      window.addEventListener("keydown",handleStand);
+      return ()=>window.removeEventListener("keydown",handleStand);
+    }
+    if(mode!=="walk"){
+      keysRef.current.clear();
+      return;
+    }
+    const keys = keysRef.current;
+    const isNav = (k:string) =>
+      k==="w"||k==="a"||k==="s"||k==="d"||k==="q"||k==="e"||
+      k==="arrowup"||k==="arrowdown"||k==="arrowleft"||k==="arrowright";
+
+    function handleKeyDown(event:globalThis.KeyboardEvent){
+      const target=event.target as HTMLElement|null;
+      if(target&&(target.tagName==="INPUT"||target.tagName==="TEXTAREA"||target.tagName==="SELECT"||target.isContentEditable))return;
+      const key=event.key.toLowerCase();
+      if(key==="e"){
+        const targetSeat = nearestSeatRef.current;
+        if(targetSeat){
+          event.preventDefault();
+          pickSeat({ tableId: targetSeat.id, index: 0 });
+        }
+        return;
+      }
+      if(isNav(key)){
+        event.preventDefault();
+        keys.add(key);
+      }
+    }
+    function handleKeyUp(event:globalThis.KeyboardEvent){
+      keys.delete(event.key.toLowerCase());
+    }
+    function handleBlur(){
+      keys.clear();
+    }
+
+    let rafId = 0;
+    let last = performance.now();
+    const SPEED = 4.5;
+    const TURN = 1.8;
+
+    function tick(now:number){
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if(keys.size > 0){
+        const fwd = (keys.has("w")||keys.has("arrowup")?1:0) - (keys.has("s")||keys.has("arrowdown")?1:0);
+        const right = (keys.has("d")||keys.has("arrowright")?1:0) - (keys.has("a")||keys.has("arrowleft")?1:0);
+        const turn = keys.has("q") ? 1 : 0;
+        if(turn !== 0){
+          setLookOffset(old => old + turn * TURN * dt);
+        }
+        if(fwd !== 0 || right !== 0){
+          const len = Math.hypot(fwd, right);
+          const nf = fwd / len;
+          const nr = right / len;
+          const sin = Math.sin(yawRef.current);
+          const cos = Math.cos(yawRef.current);
+          const dist = SPEED * dt;
+          setWalkLocation(prev => {
+            const currX = prev?.x ?? spawnRef.current.x;
+            const currZ = prev?.z ?? spawnRef.current.z;
+            return clampWalkRef.current(
+              currX + dist * (nf * sin - nr * cos),
+              currZ + dist * (nf * cos + nr * sin)
+            );
+          });
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    }
+
+    window.addEventListener("keydown",handleKeyDown);
+    window.addEventListener("keyup",handleKeyUp);
+    window.addEventListener("blur",handleBlur);
+    rafId = requestAnimationFrame(tick);
+    return ()=>{
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("keydown",handleKeyDown);
+      window.removeEventListener("keyup",handleKeyUp);
+      window.removeEventListener("blur",handleBlur);
+      keys.clear();
+    };
+  },[mode]);
+  function onWalkKey(event:KeyboardEvent<HTMLDivElement>){
+    void event;
+  }
+  const sectionRef = useRef<HTMLElement|null>(null);
+  const viewportRef = useRef<HTMLDivElement|null>(null);
+  const [isFullscreen,setIsFullscreen]=useState(false);
+
+  function enterFullscreen(){
+    setMode("walk");
+    setIsFullscreen(true);
+    sectionRef.current?.requestFullscreen?.().catch(()=>{});
+  }
+  function exitFullscreen(){
+    if(document.pointerLockElement)document.exitPointerLock?.();
+    if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
+    setIsFullscreen(false);
+  }
+  useEffect(()=>{
+    function onFsChange(){
+      const active = document.fullscreenElement === sectionRef.current;
+      if(!active){
+        setIsFullscreen(false);
+        if(document.pointerLockElement)document.exitPointerLock?.();
+      }
+    }
+    function onEsc(e:globalThis.KeyboardEvent){
+      if(e.key==="Escape" && isFullscreen){
+        exitFullscreen();
+      }
+    }
+    function onMouseLook(e:MouseEvent){
+      if(!isFullscreen && document.pointerLockElement!==viewportRef.current)return;
+      if(document.pointerLockElement===viewportRef.current){
+        setLookOffset(y=>y-e.movementX*.004);
+        setPitch(y=>Math.max(-.8,Math.min(.8,y-e.movementY*.004)));
+      }
+    }
+    document.addEventListener("fullscreenchange",onFsChange);
+    window.addEventListener("keydown",onEsc);
+    document.addEventListener("mousemove",onMouseLook);
+    return ()=>{
+      document.removeEventListener("fullscreenchange",onFsChange);
+      window.removeEventListener("keydown",onEsc);
+      document.removeEventListener("mousemove",onMouseLook);
+    };
+  },[isFullscreen]);
+
   function dragLook(event:PointerEvent<HTMLDivElement>){
     const old=drag.current;
     if(mode!=="walk"||!old||old.id!==event.pointerId)return;
@@ -259,10 +414,17 @@ export default function VenueScene(){
     const id=diningTable.id, theme=Object.hasOwn(themes,t)?t as Appearance:undefined;
     setDining(prev=>({...prev,[id]:{...prev[id],[role]:theme}}));
   }
-  return <section className="relative isolate h-full min-h-[340px] overflow-hidden rounded-xl border border-border bg-ink text-foreground" aria-label="Read-only 3D venue">
+  return <section ref={sectionRef} className={isFullscreen ? "fixed inset-0 z-50 isolate overflow-hidden bg-ink text-foreground" : "relative isolate h-full min-h-[340px] overflow-hidden rounded-xl border border-border bg-ink text-foreground"} aria-label="Read-only 3D venue">
     <p id={walkHelpId} className="sr-only">In Entrance mode, focus the viewport to walk with the arrow keys.</p>
-    <div className="absolute inset-0 overflow-hidden rounded-xl bg-ink" aria-label="Native WebGL venue canvas" role="group" tabIndex={mode==="walk"?0:undefined} onKeyDown={onWalkKey} aria-describedby={mode==="walk"?walkHelpId:undefined}
+    <div ref={viewportRef} className={isFullscreen ? "absolute inset-0 overflow-hidden bg-ink cursor-crosshair" : "absolute inset-0 overflow-hidden rounded-xl bg-ink"} aria-label="Native WebGL venue canvas" role="group" tabIndex={mode==="walk"?0:undefined} onKeyDown={onWalkKey} aria-describedby={mode==="walk"?walkHelpId:undefined}
       onPointerDown={event=>{
+        if(isFullscreen && document.pointerLockElement!==viewportRef.current){
+          try{
+            const req = viewportRef.current?.requestPointerLock?.() as unknown as Promise<void>|undefined;
+            req?.catch?.(()=>{});
+          }catch{}
+          return;
+        }
         if(mode!=="walk"||event.button!==0)return;
         drag.current={x:event.clientX,y:event.clientY,id:event.pointerId};
       }}
@@ -282,11 +444,45 @@ export default function VenueScene(){
           <Button type="button" variant="ghost" className={cameraButton} aria-pressed={mode==="top"} onClick={()=>setMode("top")}>Top</Button>
           <Button type="button" variant="ghost" className={cameraButton} aria-pressed={mode==="walk"} onClick={resetWalk}>Entrance</Button>
         </div>
-        <SheetTrigger render={<Button type="button" variant="default" className="pointer-events-auto h-11 shrink-0 shadow-sm" />}>
-          <SlidersHorizontal aria-hidden="true" />
-          Customize<span className="sr-only"> 3D</span>
-        </SheetTrigger>
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="secondary"
+            className="h-11 bg-card/95 hover:bg-card text-foreground shadow-sm border border-border"
+            onClick={()=>isFullscreen ? exitFullscreen() : enterFullscreen()}
+          >
+            {isFullscreen ? <Minimize2 className="size-4" aria-hidden="true" /> : <Maximize2 className="size-4" aria-hidden="true" />}
+            {isFullscreen ? "Exit" : "Full Screen"}
+          </Button>
+          <SheetTrigger render={<Button type="button" variant="default" className="h-11 shrink-0 shadow-sm" />}>
+            <SlidersHorizontal aria-hidden="true" />
+            Customize<span className="sr-only"> 3D</span>
+          </SheetTrigger>
+        </div>
       </div>
+      {mode==="chair" && (
+        <button
+          type="button"
+          onClick={()=>setMode("walk")}
+          className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 rounded-full border border-white/25 bg-ink/85 px-4 py-2 text-xs font-medium text-ivory shadow-lg backdrop-blur-sm hover:bg-ink cursor-pointer"
+        >
+          Press <kbd className="mx-1 rounded bg-white/20 px-1.5 py-0.5 font-mono text-[11px]">E</kbd> to stand up
+        </button>
+      )}
+      {mode==="walk" && nearestSeat && (
+        <button
+          type="button"
+          onClick={()=>pickSeat({ tableId: nearestSeat.id, index: 0 })}
+          className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 rounded-full border border-white/25 bg-ink/85 px-4 py-2 text-xs font-medium text-ivory shadow-lg backdrop-blur-sm hover:bg-ink cursor-pointer"
+        >
+          Press <kbd className="mx-1 rounded bg-white/20 px-1.5 py-0.5 font-mono text-[11px]">E</kbd> to sit at {nearestSeat.label}
+        </button>
+      )}
+      {isFullscreen && (
+        <div className="pointer-events-none fixed bottom-4 left-4 z-50 rounded-lg border border-white/20 bg-ink/80 px-3 py-1.5 text-xs text-ivory/90 backdrop-blur-sm">
+          Move mouse to look · WASD to walk · Press <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[11px]">ESC</kbd> to exit
+        </div>
+      )}
       <SheetContent side="right" showCloseButton={false} className="bg-card data-[side=right]:w-[min(27rem,calc(100vw-1rem))] data-[side=right]:sm:max-w-none">
         <SheetHeader className="relative shrink-0 border-b border-border py-4 pr-16">
           <SheetTitle>Customize 3D venue</SheetTitle>
