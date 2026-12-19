@@ -6969,6 +6969,10 @@ const skyFrag = `
       base=mix(base,mix(vec3(.91,.87,.78),vec3(.31,.38,.49),uNight),cloud*mix(.43,.22,uNight));
       star*=1.-cloud*.8;
     }
+    // Tune only visible outdoor night sky; keep the moon, fog, and venue lights unchanged.
+    float outdoorNight=uNight*uOutdoor;
+    base*=1.-.14*outdoorNight;
+    star*=1.+.45*outdoorNight;
     base+=vec3(1.,.88,.72)*(sunn+disc*1.35+uOpenAtmosphere*.055*exp(-sunAngle*sunAngle*370.))*(1.-uNight);
     base+=(vec3(.59,.69,.85)*(halo+star)+vec3(.79,.81,.78)*disk)*uNight;
     gl_FragColor=vec4(base,1.);
