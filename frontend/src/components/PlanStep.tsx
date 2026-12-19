@@ -1,5 +1,8 @@
 "use client";
 
+import { childSpacingForSolve } from "@/engine/children-spacing";
+import { createAvoidTargetResolver, InvalidAvoidTargetError, requireAvoidTargetForSolver } from "@/lib/avoid-pair-modes";
+
 import React, { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
@@ -62,6 +65,7 @@ const VenueScene = dynamic(() => import("@/components/three/VenueScene"), {
 type ColorMode = "role" | "side" | "friend_group" | "warmth" | "diet";
 
 function guestsToEngine(rows: GuestRow[]): EngineGuest[] {
+  const resolveAvoidTarget = createAvoidTargetResolver(rows);
   return rows.map((r, idx) => ({
     id: `g_${r.line}_${idx}`,
     householdId: r.household_id,
@@ -73,7 +77,7 @@ function guestsToEngine(rows: GuestRow[]): EngineGuest[] {
     friendGroup: r.friend_group || "",
     needs: r.needs && r.needs !== "none" ? [r.needs] : [],
     diet: (r.diet || "veg") as DietType,
-    avoidWith: r.avoid_with ? [r.avoid_with] : [],
+    avoidWith: requireAvoidTargetForSolver(r, resolveAvoidTarget(r)),
     avoidLevel: (r.avoid_level || "") as EngineGuest["avoidLevel"],
     rsvpAt: r.rsvp_at || "",
     tags: r.friend_group ? [r.friend_group] : [],
@@ -86,7 +90,6 @@ export function PlanStep() {
   const guestErrors = useEventStore((s) => s.guestErrors);
   const hasUnknownHinglishCount = useEventStore((s) => s.hasUnknownHinglishCount);
   const rules = useEventStore((s) => s.rules);
-  const seatPaddingM = useEventStore((s) => s.clearances.chairDepth);
   const latestPlan = useEventStore((s) => s.latestPlan);
   const latestVerify = useEventStore((s) => s.latestVerify);
   const setLatestPlan = useEventStore((s) => s.setLatestPlan);
@@ -165,16 +168,9 @@ export function PlanStep() {
         reasonCode: "FRIEND_GROUP_ZONE",
       }));
 
-    const spacing = rules.childSpacing;
+    const childSpacing = childSpacingForSolve(rules.childSpacing);
     return {
-      ...(spacing?.enabled ? {
-        childSpacing: {
-          mode: spacing.mode,
-          target: spacing.target,
-          minMeters: spacing.minMeters,
-          seatPaddingM,
-        },
-      } : {}),
+      ...(childSpacing ? { childSpacing } : {}),
       hard: { capacity: true, avoidPair: true, wheelchair: true, lockedPin: true },
       soft,
       tagRules,
@@ -230,9 +226,10 @@ export function PlanStep() {
       });
       setActiveTab("summary");
       toast.success(`Plan solved in ${data.plan.solveTimeMs} ms with 0 violations`);
-    } catch {
-      setErrorMessage("Failed to call /api/solve.");
-      toast.error("Failed to call /api/solve.");
+    } catch (error) {
+      const message = error instanceof InvalidAvoidTargetError ? error.message : "Failed to call /api/solve.";
+      setErrorMessage(message);
+      toast.error(message);
     } finally {
       setSolving(false);
     }
@@ -360,8 +357,8 @@ export function PlanStep() {
       });
       setReplanText("");
       toast.success(`Replanned (${data.householdsMoved ?? 0} households moved)`);
-    } catch {
-      setErrorMessage("Failed to run replan.");
+    } catch (error) {
+      setErrorMessage(error instanceof InvalidAvoidTargetError ? error.message : "Failed to run replan.");
     } finally {
       setReplanning(false);
     }

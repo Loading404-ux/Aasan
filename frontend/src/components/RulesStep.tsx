@@ -23,7 +23,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { computeGuestSummary } from "@/lib/guest-csv";
-import { listAvoidPairModes, updateAvoidPairMode, type AvoidPairMode } from "@/lib/avoid-pair-modes";
+import { createAvoidTargetResolver, describeAvoidTargetIssue, listAvoidPairModes, updateAvoidPairMode, type AvoidPairMode } from "@/lib/avoid-pair-modes";
 import { DEFAULT_RULE_PACK } from "@/engine/rules";
 import type { RulePack } from "@/engine/models";
 import { type ChildSpacingConfig, FriendZone, useEventStore } from "@/store/useEventStore";
@@ -173,12 +173,21 @@ export function RulesStep() {
   const updateRuleRow = useEventStore((s) => s.updateRuleRow);
   const setFriendGroupZone = useEventStore((s) => s.setFriendGroupZone);
   const setChildSpacing = useEventStore((s) => s.setChildSpacing);
-  const childSpacing = rules.childSpacing ?? CHILD_SPACING_DEFAULT;
+  const currentChairDepth = useEventStore((s) => s.clearances.chairDepth);
+  const childSpacing = rules.childSpacing ?? { ...CHILD_SPACING_DEFAULT, seatPaddingM: currentChairDepth };
+  const savedChildPadding = childSpacing.seatPaddingM ?? 0.5;
   const hasChildSpacingTarget = venue.objects.some((object) => object.type === childSpacing.target);
   const setActiveStep = useEventStore((s) => s.setActiveStep);
 
   const summary = useMemo(() => computeGuestSummary(guests), [guests]);
   const avoidPairModes = useMemo(() => listAvoidPairModes(guests), [guests]);
+  const unresolvedAvoids = useMemo(() => {
+    const resolve = createAvoidTargetResolver(guests);
+    return guests.flatMap((row) => {
+      const outcome = resolve(row);
+      return outcome && "issue" in outcome ? [{ row, issue: outcome.issue }] : [];
+    });
+  }, [guests]);
 
   function changeAvoidPairMode(key: string, level: AvoidPairMode) {
     const state = useEventStore.getState();
@@ -477,8 +486,22 @@ export function RulesStep() {
                   Hard: never share a table. Soft: prefer seats farther apart when the distance rule is enabled.
                 </p>
               </CardHeader>
+              {unresolvedAvoids.length > 0 && (
+                <div role="alert" className="space-y-1 px-4 pt-3 text-xs text-destructive">
+                  <p>Confirm the exact household ID in Guests for these avoid targets before generating a plan:</p>
+                  <ul className="max-h-28 list-disc space-y-0.5 overflow-y-auto pl-4">
+                    {unresolvedAvoids.map(({ row, issue }, index) => (
+                      <li key={`${row.line}:${index}`}>
+                        {row.name || "Unnamed guest"} (row {row.line}): “{row.avoid_with}” {describeAvoidTargetIssue(issue)}.
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {avoidPairModes.length === 0 ? (
-                <p className="p-4 text-xs text-muted-foreground">No avoid pairs in the guest list.</p>
+                <p className="p-4 text-xs text-muted-foreground">
+                  {unresolvedAvoids.length ? "No resolved avoid pairs in the guest list." : "No avoid pairs in the guest list."}
+                </p>
               ) : (
                 <CardContent className="divide-y divide-border px-4">
                   {avoidPairModes.map(({ key, a, b, level }) => (
@@ -581,6 +604,19 @@ export function RulesStep() {
                       </SelectContent>
                     </Select>
                   </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>Saved chair clearance: {savedChildPadding} m</span>
+                  {savedChildPadding !== currentChairDepth && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setChildSpacing({ ...childSpacing, seatPaddingM: currentChairDepth })}
+                    >
+                      Use current chair depth ({currentChairDepth} m)
+                    </Button>
+                  )}
                 </div>
                 {childSpacing.enabled && !hasChildSpacingTarget && (
                   <p role="status" className="mt-2 text-xs text-muted-foreground">

@@ -1,3 +1,4 @@
+import { getRoundTableRadius } from "../lib/round-table-size.ts";
 import type { ChildSpacingRule, EngineVenueObject, TableFeatures } from "./models.ts";
 
 type Point = { x: number; y: number };
@@ -5,7 +6,7 @@ const EPSILON = 1e-8;
 
 export class InvalidChildSpacingError extends Error {
   constructor() {
-    super("Child spacing needs a Soft or Hard mode, Open Side or Entry Gate, and a minimum distance of 0.1 to 100 m.");
+    super("Child spacing needs a Soft or Hard mode, Open Side or Entry Gate, a minimum distance of 0.1 to 100 m, and chair clearance between 0 and 10 m.");
   }
 }
 
@@ -17,18 +18,22 @@ export function parseChildSpacing(value: unknown): ChildSpacingRule | undefined 
     (r.mode !== "hard" && r.mode !== "soft") ||
     (r.target !== "gate" && r.target !== "open_side") ||
     typeof r.minMeters !== "number" || !Number.isFinite(r.minMeters) || r.minMeters < 0.1 || r.minMeters > 100 ||
-    (r.seatPaddingM !== undefined && (!Number.isFinite(r.seatPaddingM) || r.seatPaddingM < 0 || r.seatPaddingM > 3))
+    (r.seatPaddingM !== undefined && (!Number.isFinite(r.seatPaddingM) || r.seatPaddingM < 0 || r.seatPaddingM > 10))
   ) throw new InvalidChildSpacingError();
   return { mode: r.mode, target: r.target, minMeters: r.minMeters, seatPaddingM: r.seatPaddingM ?? 0.5 };
+}
+
+export function childSpacingForSolve(config?: ChildSpacingRule & { enabled: boolean }): ChildSpacingRule | undefined {
+  return config?.enabled ? parseChildSpacing(config) : undefined;
 }
 
 export function childSpacingTargetLabel(target: ChildSpacingRule["target"]): string {
   return target === "gate" ? "entry gates" : "open sides";
 }
 
-function rect(obj: EngineVenueObject, pad: number, fallbackDepth = 2): Point[] {
-  const hw = (obj.w ?? 2) / 2 + pad;
-  const hd = (obj.d ?? fallbackDepth) / 2 + pad;
+function rect(obj: EngineVenueObject, depthPadding = 0, fallbackDepth = 2): Point[] {
+  const hw = (obj.w ?? 2) / 2;
+  const hd = (obj.d ?? fallbackDepth) / 2 + depthPadding;
   const a = (obj.rotation ?? 0) * Math.PI / 180;
   const c = Math.cos(a), s = Math.sin(a);
   return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]]
@@ -69,19 +74,24 @@ export function childSpacingClearance(
   seatPaddingM: number,
 ): number | undefined {
   if (!targets.length) return undefined;
+  const padding = table.shape === "seat" ? 0 : seatPaddingM;
+  const roundRadius = table.shape === "seat" ? table.r
+    : table.r !== undefined || table.shape === "round"
+      ? Math.max(table.r ?? 0, getRoundTableRadius(table.seats ?? 4))
+      : undefined;
   let min = Infinity;
   for (const opening of targets) {
     let distance: number;
-    if (table.r !== undefined) {
+    if (roundRadius !== undefined) {
       const a = -(opening.rotation ?? 0) * Math.PI / 180;
       const dx = table.x - opening.x, dy = table.y - opening.y;
       const x = Math.cos(a) * dx - Math.sin(a) * dy;
       const y = Math.sin(a) * dx + Math.cos(a) * dy;
       const outsideX = Math.max(0, Math.abs(x) - (opening.w ?? 2) / 2);
       const outsideY = Math.max(0, Math.abs(y) - (opening.d ?? 0.5) / 2);
-      distance = Math.max(0, Math.hypot(outsideX, outsideY) - table.r - seatPaddingM);
+      distance = Math.max(0, Math.hypot(outsideX, outsideY) - roundRadius - padding);
     } else {
-      distance = rectangleDistance(rect(table, seatPaddingM), rect(opening, 0, 0.5));
+      distance = rectangleDistance(rect(table, padding), rect(opening, 0, 0.5));
     }
     min = Math.min(min, Number.isFinite(distance) ? distance : 0);
   }

@@ -79,7 +79,7 @@ export interface TablesDraft {
   fitMessage: string | null;
 }
 
-export interface ChildSpacingConfig extends Omit<ChildSpacingRule, "seatPaddingM"> {
+export interface ChildSpacingConfig extends ChildSpacingRule {
   enabled: boolean;
 }
 
@@ -376,7 +376,10 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
 
   setChildSpacing: (config) =>
     set((state) => ({
-      rules: { ...state.rules, childSpacing: config },
+      rules: {
+        ...state.rules,
+        childSpacing: { ...config, seatPaddingM: config.seatPaddingM ?? state.rules.childSpacing?.seatPaddingM ?? state.clearances.chairDepth },
+      },
       ...(state.rules.childSpacing?.enabled || config.enabled
         ? { latestPlan: null, latestVerify: null }
         : {}),

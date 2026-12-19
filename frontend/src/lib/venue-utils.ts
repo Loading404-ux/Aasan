@@ -8,6 +8,9 @@ import {
   WallSide,
 } from "@/types/venue";
 
+import { getRoundTableRadius } from "./round-table-size";
+export { getRoundTableRadius } from "./round-table-size";
+
 export const GRID_STEP = 0.5;
 export const DEFAULT_WALL_CORNER_OFFSET = 3.0;
 export const LEGACY_WALL_SNAP_THRESHOLD = 0.5;
@@ -375,13 +378,6 @@ export function generateNextId(type: VenueObjectType, objects: VenueObject[]): s
 export function snapToGrid(value: number, enabled: boolean, step = GRID_STEP): number {
   if (!enabled) return Math.round(value * 100) / 100;
   return Math.round(value / step) * step;
-}
-
-/** Derive minimum round table radius (in metres) from seat count so chairs do not overlap. */
-export function getRoundTableRadius(seats: number): number {
-  const safeSeats = Math.max(1, seats);
-  const derived = Math.round(((safeSeats * 0.75) / (2 * Math.PI)) * 10) / 10;
-  return Math.max(0.9, derived);
 }
 
 export function getObjectHalfExtents(obj: VenueObject): { hx: number; hy: number } {

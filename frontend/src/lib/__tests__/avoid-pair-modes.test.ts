@@ -5,7 +5,7 @@ import { verifyPlan } from "../../engine/verify.ts";
 import { DEFAULT_RULE_PACK } from "../../engine/rules.ts";
 import { buildHouseholdsFromGuests, type EngineGuest, type EngineVenue } from "../../engine/models.ts";
 import type { GuestRow } from "../../types/guest.ts";
-import { listAvoidPairModes, updateAvoidPairMode } from "../avoid-pair-modes.ts";
+import { createAvoidTargetResolver, InvalidAvoidTargetError, listAvoidPairModes, requireAvoidTargetForSolver, updateAvoidPairMode } from "../avoid-pair-modes.ts";
 
 const guest = (line: number, household_id: string, avoid_with = "", avoid_level = ""): GuestRow => ({
   line, household_id, avoid_with, avoid_level,
@@ -14,10 +14,11 @@ const guest = (line: number, household_id: string, avoid_with = "", avoid_level 
 });
 
 function toEngine(rows: GuestRow[]): EngineGuest[] {
+  const resolve = createAvoidTargetResolver(rows);
   return rows.map((row, i) => ({
     id: `g_${row.line}_${i}`, householdId: row.household_id, name: row.name,
     age: row.age, ageGroup: "adult", side: row.side, relation: row.relation,
-    needs: [], diet: "veg", avoidWith: row.avoid_with ? [row.avoid_with] : [],
+    needs: [], diet: "veg", avoidWith: requireAvoidTargetForSolver(row, resolve(row)),
     avoidLevel: row.avoid_level as EngineGuest["avoidLevel"],
   }));
 }
@@ -84,4 +85,40 @@ test("changing avoid mode does not disable hard-avoid, pins, capacity, or the sa
   assert.equal(DEFAULT_RULE_PACK.hard.avoidPair, true);
   assert.equal(DEFAULT_RULE_PACK.hard.lockedPin, true);
   assert.equal(DEFAULT_RULE_PACK.hard.capacity, true);
+});
+
+
+test("name, ID casing and reciprocal aliases share one solver-enforced pair", () => {
+  const a = { ...guest(1, "Family-A", "sYnThEtIc BeA", "hard"), name: "Synthetic Ada" };
+  const b = { ...guest(2, "Family-B", "fAMILY-a", "soft"), name: "Synthetic Bea" };
+  const rows = [a, b, guest(3, "UNRELATED")];
+  const resolve = createAvoidTargetResolver(rows);
+  assert.deepEqual(requireAvoidTargetForSolver(a, resolve(a)), ["Family-B"]);
+  assert.deepEqual(requireAvoidTargetForSolver(b, resolve(b)), ["Family-A"]);
+  const [pair, ...others] = listAvoidPairModes(rows);
+  assert.equal(pair.level, "mixed");
+  assert.equal(others.length, 0);
+  const softened = updateAvoidPairMode(rows, pair.key, "soft");
+  assert.deepEqual(buildHouseholdsFromGuests(toEngine(softened.guests)).avoidPairs, [
+    { a: "Family-A", b: "Family-B", level: "soft" },
+  ]);
+  assert.equal(softened.guests[0].avoid_with, a.avoid_with);
+});
+
+test("exact household ID wins over aliases; missing, ambiguous and self-targets fail closed", () => {
+  const exact = guest(1, "H7", "Family-B", "hard");
+  const shadow = { ...guest(2, "Family-C"), name: "Family-B" };
+  const trueHousehold = guest(3, "Family-B");
+  const collision = guest(4, "FAMILY-B");
+  const repeatedName1 = { ...guest(5, "H5"), name: "Same name" };
+  const repeatedName2 = { ...guest(6, "H6"), name: "same name" };
+  const self = { ...guest(7, "SELF", "Alias", "hard"), name: "Member" };
+  const selfMember = { ...guest(8, "SELF"), name: "Alias" };
+  const rows = [exact, shadow, trueHousehold, collision, repeatedName1, repeatedName2, self, selfMember];
+  const resolve = createAvoidTargetResolver(rows);
+  assert.deepEqual(requireAvoidTargetForSolver(exact, resolve(exact)), ["Family-B"]);
+  for (const bad of [{ ...exact, avoid_with: "family-b" }, { ...exact, avoid_with: "Same Name" },
+    { ...exact, avoid_with: "no match" }, self]) {
+    assert.throws(() => requireAvoidTargetForSolver(bad, resolve(bad)), InvalidAvoidTargetError);
+  }
 });

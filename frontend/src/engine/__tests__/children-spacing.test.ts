@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChildSpacingRule, EngineGuest, EngineVenue, EngineVenueObject } from "../models.ts";
-import { childSpacingClearance, InvalidChildSpacingError, parseChildSpacing } from "../children-spacing.ts";
+import { childSpacingClearance, childSpacingForSolve, InvalidChildSpacingError, parseChildSpacing } from "../children-spacing.ts";
 import { DEFAULT_RULE_PACK } from "../rules.ts";
 import { replanSeating, solveSeating } from "../solver.ts";
 import { verifyPlan } from "../verify.ts";
@@ -77,4 +77,37 @@ test("no matching opening leaves old results unchanged; report impossible child 
   const denied = solveSeating({ venue: venue(gate, near), guests: several, rulePack: { childSpacing: hard } });
   assert.match(denied.message, /At least 2 children cannot/);
   assert.equal(denied.brokenRule, "child_spacing");
+});
+
+
+test("child spacing respects the rendered seat-count radius even if imported radius is too small or missing", () => {
+  const highSeat: EngineVenueObject = { ...near, x: 5, seats: 20, shape: "round", r: 0.9 };
+  const missingRadius = { ...highSeat, r: undefined };
+  for (const table of [highSeat, missingRadius]) {
+    assert.ok(Math.abs(childSpacingClearance(table, [gate], 0.5)! - 1.9) < 1e-9);
+    const result = solveSeating({ venue: venue(gate, table), guests, rulePack: { childSpacing: hard } });
+    assert.equal(result.brokenRule, "child_spacing");
+  }
+  const rectangle: EngineVenueObject = { ...near, x: 4, r: undefined, w: 2, d: 1, shape: "rect" };
+  assert.ok(Math.abs(childSpacingClearance(rectangle, [gate], 0.5)! - 2.8) < 1e-9);
+  const individual: EngineVenueObject = { ...rectangle, x: 5, y: 4, w: 1, d: 1, shape: "seat", seats: 1 };
+  const bottomGate: EngineVenueObject = { ...gate, x: 5, y: 0, w: 2, d: 0.4 };
+  assert.ok(Math.abs(childSpacingClearance(individual, [bottomGate], 0.5)! - 3.3) < 1e-9);
+});
+
+
+test("saved rule keeps 4 m chair clearance across event reopen even when global defaults differ", () => {
+  const saved = { rules: { childSpacing: { ...hard, enabled: true, seatPaddingM: 4 } } };
+  const reopened = JSON.parse(JSON.stringify(saved)) as typeof saved;
+  const before = childSpacingForSolve(saved.rules.childSpacing);
+  const after = childSpacingForSolve(reopened.rules.childSpacing);
+  assert.deepEqual(after, before);
+  assert.equal(after?.seatPaddingM, 4);
+  assert.equal(childSpacingForSolve({ ...hard, enabled: true, seatPaddingM: 10 })?.seatPaddingM, 10);
+  assert.equal(childSpacingForSolve({ ...hard, enabled: true, seatPaddingM: undefined })?.seatPaddingM, 0.5);
+  assert.equal(childSpacingForSolve({ ...hard, enabled: false }), undefined);
+  // The same gate/table pair fits at the default 0.5 m padding but not at the rule's saved 4 m.
+  const setup = venue(gate, boundary);
+  assert.ok(solveSeating({ venue: setup, guests, rulePack: { childSpacing: hard } }).ok);
+  assert.equal(solveSeating({ venue: setup, guests, rulePack: { childSpacing: after } }).brokenRule, "child_spacing");
 });
