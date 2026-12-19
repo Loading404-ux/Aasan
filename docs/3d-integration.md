@@ -1,0 +1,7 @@
+# Integration patch proposal (not applied)
+
+**Stage:** Phase 1 slice only. Do not mount from this workspace. First port the WebGL renderer within the owned three directory and finish review after synthetic screenshots. Wait for user's exact SYNC GO <main commit or tag> before Phase 2. Both tracked docs/CONTRACTS.md and docs/OWNERSHIP.md must exist at that anchor.
+
+Target on current main: `frontend/src/components/PlanStep.tsx:72` (function entry); the shell owner should identify the corresponding Plan view after any shell redesign. In the client module, declare `dynamic(() => import("./three/VenueScene"), { ssr: false })` and conditionally mount the zero-prop scene only if `process.env.NEXT_PUBLIC_ENABLE_3D === "true"`. Prefer declaring the dynamic reference in a flag-gated branch and verify at runtime that the false build does not fetch any 3D renderer/chunk. Default false. Do not add the mount to the other four steps or touch engine/storage/API. Keep existing Plan controls and data behavior. This first projection prototype does not set CSS/global theme or the 2D canvas.
+
+For in-browser first-slice verification before a production mount, use only a disposable synthetic harness on loopback. Show keyboard controls and top/oblique, a known table with unchanged seat count, exact path and gate parity, no mutating interaction or network request, and an empty/no-path sample. Screenshots must go to owner before PR. Performance, flagged no-load, actual primary workflow parity and WebGL visual realism remain separate verification gates.
