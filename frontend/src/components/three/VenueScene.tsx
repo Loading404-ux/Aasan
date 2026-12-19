@@ -1,6 +1,10 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Children, isValidElement, useCallback, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, SlidersHorizontal, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useEventStore } from "../../store/useEventStore";
 import { explainPlacementFromTemplate } from "../../lib/explain-templates";
 import { describeTable } from "./venueData";
@@ -16,9 +20,42 @@ type Surface="wood"|"grass"|"stone"|"carpet";
 type Study="study-rose"|"study-tulip"|"study-marigold";
 type Reference="gilded-ceremony"|"evening-lawn"|"manual";
 type ScenePreset="gilded-ceremony"|"floral-garden-day"|"evening-lawn"|"open-ground-day"|"manual";
-const button="rounded-md border border-ink/20 px-3 py-1 text-xs focus-visible:outline-2 focus-visible:outline-peacock";
-const label="grid gap-1 text-xs font-semibold";
-const select="rounded-md border border-ink/20 bg-card px-2 py-1";
+const cameraButton="h-11 px-3 text-xs aria-pressed:bg-peacock aria-pressed:text-white";
+const fieldLabel="text-xs font-semibold text-foreground";
+const panelSection="space-y-3 border-b border-border pb-5 last:border-b-0";
+const panelHeading="text-sm font-semibold text-foreground";
+
+function StyleSelect({label,value,onChange,disabled,placeholder,children}:{
+  label:string; value:string|number; onChange:(value:string)=>void;
+  disabled?:boolean; placeholder?:string; children:ReactNode;
+}){
+  const id=useId();
+  const items:{value:string;label:ReactNode}[]=[];
+  function collect(nodes:ReactNode){
+    Children.forEach(nodes,child=>{
+      if(!isValidElement<{value?:string;children?:ReactNode}>(child))return;
+      if(child.type===StyleOption&&child.props.value!==undefined){
+        items.push({value:child.props.value,label:child.props.children});
+      }else collect(child.props.children);
+    });
+  }
+  collect(children);
+  return <div className="grid min-w-0 gap-1.5">
+    <span id={id} className={fieldLabel}>{label}</span>
+    <Select<string> items={items} value={String(value)} disabled={disabled} onValueChange={next=>{if(next!==null)onChange(next);}}>
+      <SelectTrigger aria-labelledby={id} className="h-11 w-full min-w-0 data-[size=default]:h-11">
+        <SelectValue placeholder={placeholder??"Choose an option"} />
+      </SelectTrigger>
+      <SelectContent className="max-w-[min(25rem,calc(100vw-2rem))]">
+        {children}
+      </SelectContent>
+    </Select>
+  </div>;
+}
+function StyleOption(props:ComponentProps<typeof SelectItem>){
+  return <SelectItem {...props} className="min-h-11 [&>span:first-child]:min-w-0 [&>span:first-child]:shrink [&>span:first-child]:whitespace-normal" />;
+}
+
 const stages=[
   { label:"Reception Stage", entries:[
     ["saffron-reception-v4","Saffron reception & couple settee"],["rose-atelier","Floral crescent & settee"],
@@ -28,16 +65,17 @@ const stages=[
     ["temple-pavilion","Stepped temple pavilion"],["gold-dome","Open brass dome"],["garden-canopy","Draped garden canopy"],
   ]},
 ];
-function StageOptions({object=false}:{object?:boolean}){
+function stageOptions(object=false){
   return <>
-    <option value="theme">{object?"Use scene default":"Match scene theme"}</option>
-    {stages.map(({label,entries})=><optgroup key={label} label={label}>
-      {entries.map(([id,text])=><option key={id} value={id}>{text}</option>)}
-    </optgroup>)}
+    <StyleOption value="theme">{object?"Use scene default":"Match scene theme"}</StyleOption>
+    {stages.map(({label,entries})=><SelectGroup key={label}><SelectLabel>{label}</SelectLabel>
+      {entries.map(([id,text])=><StyleOption key={id} value={id}>{text}</StyleOption>)}
+    </SelectGroup>)}
   </>;
 }
 
 export default function VenueScene(){
+  const walkHelpId=useId();
   const venue=useEventStore(s=>s.venue);
   const plan=useEventStore(s=>s.latestPlan);
   const verify=useEventStore(s=>s.latestVerify);
@@ -221,74 +259,9 @@ export default function VenueScene(){
     const id=diningTable.id, theme=Object.hasOwn(themes,t)?t as Appearance:undefined;
     setDining(prev=>({...prev,[id]:{...prev[id],[role]:theme}}));
   }
-  return <section className="rounded-xl border border-ink/10 bg-ivory p-4 text-ink" aria-label="Read-only 3D venue">
-    <div className="mb-3 flex flex-wrap items-end gap-3 rounded-md border border-ink/15 p-2">
-      <label className={label}>Mandap previews<select aria-label="Mandap previews" className={select} value={previewId} onChange={e=>applyMandap(e.target.value)} disabled={!mandap}>
-        <option value="" disabled>Choose an approved view</option>
-        {mandapPreviews.map(([group,items])=><optgroup key={group} label={group}>
-          {items.map(item=><option value={item.id} key={item.id}>{item.label}</option>)}
-        </optgroup>)}
-      </select></label>
-      {preview&&mandap&&<>
-        {preview.views.length>1&&<label className={label}>View angle<select aria-label="View angle" className={select} value={viewAngle} onChange={e=>reframeMandap(preview.id,e.target.value)}>
-          {preview.views.map(([id,text])=><option key={id} value={id}>{text}</option>)}
-        </select></label>}
-        <button type="button" className={button} onClick={()=>reframeMandap(preview.id,viewAngle)}>Reset framing</button>
-        <button type="button" className={button} onClick={()=>applyMandap(preview.id,viewAngle)}>Reload approved setup</button>
-        <span className="text-xs text-muted-foreground">{isApprovedCameraLayout(venue)?"Reference camera framing":"Framing adapted to your stage"}</span>
-      </>}
-      {!mandap&&<span className="text-xs text-muted-foreground">Requires the S1 stage in your 2D plan.</span>}
-    </div>
-    <div className="mb-3 flex flex-wrap items-end gap-3">
-      <label className={label}>Reference look<select aria-label="Reference look" className={select} value={preset??reference??""} onChange={e=>applyReference((e.target.value||undefined) as ScenePreset|undefined)}>
-        <option value="">Match venue setting</option><option value="gilded-ceremony">Gilded Ceremony</option>
-        <option value="floral-garden-day">Floral Garden · Day</option>
-        <option value="open-ground-day">Open Ground · Day</option><option value="evening-lawn">Garden by day / lawn reception at night</option><option value="manual">Own settings</option>
-      </select></label>
-      <label className={label}>Venue<select aria-label="Venue" className={select} value={setting} onChange={e=>changeSetting(e.target.value as Setting)}>
-        <option value="hall">Banquet hall</option><option value="lawn">Garden lawn</option><option value="open">Open ground</option>
-      </select></label>
-      <label className={label}>Theme<select aria-label="Theme" className={select} value={theme} onChange={e=>setTheme(e.target.value as Appearance)}>
-        {Object.entries(themes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
-      </select></label>
-      <label className={label}>Lighting<select aria-label="Lighting" className={select} value={lighting} onChange={e=>setLighting(e.target.value as "day"|"night")}>
-        <option value="day">Day</option><option value="night">Night</option>
-      </select></label>
-      <label className={label}>Ground surface<select aria-label="Ground surface" className={select} value={ground??(setting==="hall"?"carpet":"grass")} onChange={e=>setGround(e.target.value as Surface)}>
-        <option value="wood">Wood</option><option value="grass">Grass</option><option value="stone">Stone</option><option value="carpet">Carpet</option>
-      </select></label>
-      <label className={label}>Buffet<select aria-label="Buffet" className={select} value={buffet} onChange={e=>setBuffet(e.target.value as "classic"|"minimal")}>
-        <option value="classic">Draped</option><option value="minimal">Modern</option>
-      </select></label>
-      <label className={label}>Stage look<select aria-label="Stage look" className={select} value={stageLook} onChange={e=>setStageLook(e.target.value)}>
-        <StageOptions />
-      </select></label>
-      {mandap&&<label className={label}>S1 stage setup<select aria-label="S1 stage setup" className={select} value={stageLooks[mandap.id]??"theme"} onChange={e=>changeObjectStage(mandap.id,e.target.value)}>
-        <StageOptions object />
-      </select></label>}
-      {setting!=="hall"&&(reference??"evening-lawn")==="evening-lawn"&&<label className={label}>Stage use<select aria-label="Stage use" className={select} value={stageRole} disabled={!!(mandap&&stageLooks[mandap.id])} onChange={e=>setStageRole(e.target.value as "ceremony"|"reception")}>
-        <option value="ceremony">Ceremony Mandap</option><option value="reception">Reception Stage</option>
-      </select></label>}
-      {setting!=="hall"&&(reference??"evening-lawn")==="evening-lawn"&&
-        <label className="flex items-center gap-2 pb-1 text-xs"><input type="checkbox" checked={showArches} onChange={e=>setShowArches(e.target.checked)}/> Pathway arches</label>}
-      <label className="flex items-center gap-2 pb-1 text-xs"><input type="checkbox" disabled={!plan} checked={heatmap} onChange={e=>setHeatmap(e.target.checked)}/> Warmth overlay</label>
-      <label className="flex items-center gap-2 pb-1 text-xs"><input type="checkbox" disabled={!plan} checked={accessResult} onChange={e=>setAccessResult(e.target.checked)}/> Wheelchair access result</label>
-    </div>
-    <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Camera">
-      <button className={button} aria-pressed={mode==="orbit"} onClick={()=>setMode("orbit")}>Orbit</button>
-      <button className={button} aria-pressed={mode==="top"} onClick={()=>setMode("top")}>Top</button>
-      <button className={button} aria-pressed={mode==="walk"} onClick={resetWalk}>Entrance</button>
-      <button className={button} disabled={!table} aria-pressed={mode==="chair"} onClick={()=>{if(table)pickSeat({tableId:table.id,index:seatIndex});}}>Seat view</button>
-      {sangeet&&hasDance&&<button className={button} type="button" onClick={viewSangeet}>Sangeet Zone</button>}
-      {mode==="walk"&&<>
-        <button className={button} onClick={()=>setLookOffset(s=>s+Math.PI/12)}>Look left</button>
-        <button className={button} onClick={()=>setLookOffset(s=>s-Math.PI/12)}>Look right</button>
-        <button className={button} onClick={()=>moveWalk(1,0)}>Step forward</button>
-        <button className={button} onClick={()=>moveWalk(-1,0)}>Step back</button>
-      </>}
-    </div>
-    <p className="mb-2 text-xs text-muted-foreground">Entrance shows the venue surroundings. Use arrow keys inside the viewport to walk, or Top for the layout.</p>
-    <div className="overflow-hidden rounded-lg bg-ink" style={{height:"clamp(340px, 60vh, 740px)",minWidth:0}} aria-label="Native WebGL venue canvas" role="group" tabIndex={mode==="walk"?0:undefined} onKeyDown={onWalkKey}
+  return <section className="relative isolate h-full min-h-[340px] overflow-hidden rounded-xl border border-border bg-ink text-foreground" aria-label="Read-only 3D venue">
+    <p id={walkHelpId} className="sr-only">In Entrance mode, focus the viewport to walk with the arrow keys.</p>
+    <div className="absolute inset-0 overflow-hidden rounded-xl bg-ink" aria-label="Native WebGL venue canvas" role="group" tabIndex={mode==="walk"?0:undefined} onKeyDown={onWalkKey} aria-describedby={mode==="walk"?walkHelpId:undefined}
       onPointerDown={event=>{
         if(mode!=="walk"||event.button!==0)return;
         drag.current={x:event.clientX,y:event.clientY,id:event.pointerId};
@@ -302,62 +275,138 @@ export default function VenueScene(){
         reference={reference??(setting==="hall"?"gilded-ceremony":"evening-lawn")} lighting={lighting}
         showPathwayArches={showArches} eveningStageRole={setting==="hall"?null:stageRole}/>
     </div>
-    <div className="mt-3 flex flex-wrap gap-3">
-      <label className={label}>Inspect table<select aria-label="Inspect table" className={select} value={table?.id??""} onChange={e=>{setSelected(e.target.value);setSeat(undefined);setSeatIndex(0);}}>
-        <option value="">Choose a table</option>{tables.map(o=><option key={o.id} value={o.id}>{o.label??o.id}</option>)}
-      </select></label>
+    <Sheet>
+      <div className="pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-2 sm:inset-x-3 sm:top-3">
+        <div className="pointer-events-auto inline-flex max-w-full flex-wrap gap-0.5 rounded-xl border border-border bg-card/95 p-0.5 shadow-sm" role="group" aria-label="Camera">
+          <Button type="button" variant="ghost" className={cameraButton} aria-pressed={mode==="orbit"} onClick={()=>setMode("orbit")}>Orbit</Button>
+          <Button type="button" variant="ghost" className={cameraButton} aria-pressed={mode==="top"} onClick={()=>setMode("top")}>Top</Button>
+          <Button type="button" variant="ghost" className={cameraButton} aria-pressed={mode==="walk"} onClick={resetWalk}>Entrance</Button>
+        </div>
+        <SheetTrigger render={<Button type="button" variant="default" className="pointer-events-auto h-11 shrink-0 shadow-sm" />}>
+          <SlidersHorizontal aria-hidden="true" />
+          Customize<span className="sr-only"> 3D</span>
+        </SheetTrigger>
+      </div>
+      <SheetContent side="right" showCloseButton={false} className="bg-card data-[side=right]:w-[min(27rem,calc(100vw-1rem))] data-[side=right]:sm:max-w-none">
+        <SheetHeader className="relative shrink-0 border-b border-border py-4 pr-16">
+          <SheetTitle>Customize 3D venue</SheetTitle>
+          <SheetDescription>Change the look without editing the 2D plan.</SheetDescription>
+          <SheetClose render={<Button type="button" variant="ghost" size="icon" className="absolute right-3 top-3 size-11" />}>
+            <X aria-hidden="true" /><span className="sr-only">Close customization</span>
+          </SheetClose>
+        </SheetHeader>
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+    <section className={panelSection} aria-label="Mandap presets">
+      <h3 className={panelHeading}>Mandap presets</h3>
+      <StyleSelect label="Mandap previews" value={previewId} onChange={next=>applyMandap(next)} disabled={!mandap}>
+        <StyleOption value="" disabled>Choose an approved view</StyleOption>
+        {mandapPreviews.map(([group,items])=><SelectGroup key={group}><SelectLabel>{group}</SelectLabel>
+          {items.map(item=><StyleOption value={item.id} key={item.id}>{item.label}</StyleOption>)}
+        </SelectGroup>)}
+      </StyleSelect>
+      {preview&&mandap&&<>
+        {preview.views.length>1&&<StyleSelect label="View angle" value={viewAngle} onChange={next=>reframeMandap(preview.id,next)}>
+          {preview.views.map(([id,text])=><StyleOption key={id} value={id}>{text}</StyleOption>)}
+        </StyleSelect>}
+        <Button type="button" variant="outline" className="h-11" onClick={()=>reframeMandap(preview.id,viewAngle)}>Reset framing</Button>
+        <Button type="button" variant="outline" className="h-11" onClick={()=>applyMandap(preview.id,viewAngle)}>Reload approved setup</Button>
+        <span className="text-xs text-muted-foreground">{isApprovedCameraLayout(venue)?"Reference camera framing":"Framing adapted to your stage"}</span>
+      </>}
+      {!mandap&&<span className="text-xs text-muted-foreground">Requires the S1 stage in your 2D plan.</span>}
+    </section>
+    <section className={panelSection} aria-label="Venue styling">
+      <h3 className={panelHeading}>Venue styling</h3>
+      <StyleSelect label="Reference look" value={preset??reference??""} onChange={next=>applyReference((next||undefined) as ScenePreset|undefined)}>
+        <StyleOption value="">Match venue setting</StyleOption><StyleOption value="gilded-ceremony">Gilded Ceremony</StyleOption>
+        <StyleOption value="floral-garden-day">Floral Garden · Day</StyleOption>
+        <StyleOption value="open-ground-day">Open Ground · Day</StyleOption><StyleOption value="evening-lawn">Garden by day / lawn reception at night</StyleOption><StyleOption value="manual">Own settings</StyleOption>
+      </StyleSelect>
+      <StyleSelect label="Venue" value={setting} onChange={next=>changeSetting(next as Setting)}>
+        <StyleOption value="hall">Banquet hall</StyleOption><StyleOption value="lawn">Garden lawn</StyleOption><StyleOption value="open">Open ground</StyleOption>
+      </StyleSelect>
+      <StyleSelect label="Theme" value={theme} onChange={next=>setTheme(next as Appearance)}>
+        {Object.entries(themes).map(([id,name])=><StyleOption key={id} value={id}>{name}</StyleOption>)}
+      </StyleSelect>
+      <StyleSelect label="Lighting" value={lighting} onChange={next=>setLighting(next as "day"|"night")}>
+        <StyleOption value="day">Day</StyleOption><StyleOption value="night">Night</StyleOption>
+      </StyleSelect>
+      <StyleSelect label="Ground surface" value={ground??(setting==="hall"?"carpet":"grass")} onChange={next=>setGround(next as Surface)}>
+        <StyleOption value="wood">Wood</StyleOption><StyleOption value="grass">Grass</StyleOption><StyleOption value="stone">Stone</StyleOption><StyleOption value="carpet">Carpet</StyleOption>
+      </StyleSelect>
+      <StyleSelect label="Buffet" value={buffet} onChange={next=>setBuffet(next as "classic"|"minimal")}>
+        <StyleOption value="classic">Draped</StyleOption><StyleOption value="minimal">Modern</StyleOption>
+      </StyleSelect>
+      <StyleSelect label="Stage look" value={stageLook} onChange={next=>setStageLook(next)}>
+        {stageOptions()}
+      </StyleSelect>
+      {mandap&&<StyleSelect label="S1 stage setup" value={stageLooks[mandap.id]??"theme"} onChange={next=>changeObjectStage(mandap.id,next)}>
+        {stageOptions(true)}
+      </StyleSelect>}
+      {setting!=="hall"&&(reference??"evening-lawn")==="evening-lawn"&&<StyleSelect label="Stage use" value={stageRole} disabled={!!(mandap&&stageLooks[mandap.id])} onChange={next=>setStageRole(next as "ceremony"|"reception")}>
+        <StyleOption value="ceremony">Ceremony Mandap</StyleOption><StyleOption value="reception">Reception Stage</StyleOption>
+      </StyleSelect>}
+      {setting!=="hall"&&(reference??"evening-lawn")==="evening-lawn"&&
+        <label className="flex items-center gap-2 pb-1 text-xs"><input type="checkbox" checked={showArches} onChange={e=>setShowArches(e.target.checked)}/> Pathway arches</label>}
+    </section>
+    <section className={panelSection} aria-label="Seats and dining">
+      <h3 className={panelHeading}>Seats and dining</h3>
+      <StyleSelect label="Inspect table" value={table?.id??""} onChange={next=>{setSelected(next);setSeat(undefined);setSeatIndex(0);}}>
+        <StyleOption value="">Choose a table</StyleOption>{tables.map(o=><StyleOption key={o.id} value={o.id}>{o.label??o.id}</StyleOption>)}
+      </StyleSelect>
       {table&&<>
-        <label className={label}>Seat viewpoint<select aria-label="Seat viewpoint" className={select} value={seatIndex} onChange={e=>{
-          const index=Number(e.target.value);
+        <StyleSelect label="Seat viewpoint" value={seatIndex} onChange={next=>{
+          const index=Number(next);
           setSeatIndex(index);
           if(mode==="chair")setSeat({tableId:table.id,index});
         }}>
-          {Array.from({length:seatCount},(_,i)=><option key={i} value={i}>
+          {Array.from({length:seatCount},(_,i)=><StyleOption key={i} value={String(i)}>
             {table.shape!=="seat"&&i<(table.wheelchairSpots??0)?"Wheelchair spot ":"Seat "}{i+1}
-          </option>)}
-        </select></label>
+          </StyleOption>)}
+        </StyleSelect>
       </>}
-      {tables.length>0&&<label className={label}>Table to style<select aria-label="Table to style" className={select} value={diningTable?.id??""} onChange={e=>setDiningTarget(e.target.value)}>
-        <option value="">Match inspection</option>{tables.filter(o=>o.shape!=="seat").map(o=><option key={o.id} value={o.id}>{o.label??o.id}</option>)}
-      </select></label>}
+      {tables.length>0&&<StyleSelect label="Table to style" value={diningTarget} onChange={next=>setDiningTarget(next)}>
+        <StyleOption value="">Match inspection</StyleOption>{tables.filter(o=>o.shape!=="seat").map(o=><StyleOption key={o.id} value={o.id}>{o.label??o.id}</StyleOption>)}
+      </StyleSelect>}
       {diningTable&&diningTable.shape!=="seat"&&<>
-        <label className={label}>Table theme<select aria-label="Table theme" className={select} value={dining[diningTable.id]?.table??""} onChange={e=>changeFinish("table",e.target.value)}>
-          <option value="">Match venue</option>{Object.entries(themes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
-        </select></label>
+        <StyleSelect label="Table theme" value={dining[diningTable.id]?.table??""} onChange={next=>changeFinish("table",next)}>
+          <StyleOption value="">Match venue</StyleOption>{Object.entries(themes).map(([id,name])=><StyleOption key={id} value={id}>{name}</StyleOption>)}
+        </StyleSelect>
         {Math.max(0,(diningTable.seats??4)-(diningTable.wheelchairSpots??0))>0&&
-        <label className={label}>Chairs theme<select aria-label="Chairs theme" className={select} value={dining[diningTable.id]?.chair??""} onChange={e=>changeFinish("chair",e.target.value)}>
-          <option value="">Match table</option>{Object.entries(themes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
-        </select></label>}
-        <label className={label}>Tabletop<select aria-label="Tabletop" className={select} value={centres[diningTable.id]??"flowers"} onChange={e=>setCentres(s=>({...s,[diningTable.id]:e.target.value==="water"?"water":"flowers"}))}>
-          <option value="flowers">Flowers</option><option value="water">Water bottles</option>
-        </select></label>
-        {centres[diningTable.id]!=="water"&&<label className={label}>Fresh flower study<select aria-label="Fresh flower study" className={select}
-          value={tableStudy??""} onChange={e=>{
-            const value=e.target.value as Study|"";
+        <StyleSelect label="Chairs theme" value={dining[diningTable.id]?.chair??""} onChange={next=>changeFinish("chair",next)}>
+          <StyleOption value="">Match table</StyleOption>{Object.entries(themes).map(([id,name])=><StyleOption key={id} value={id}>{name}</StyleOption>)}
+        </StyleSelect>}
+        <StyleSelect label="Tabletop" value={centres[diningTable.id]??"flowers"} onChange={next=>setCentres(s=>({...s,[diningTable.id]:next==="water"?"water":"flowers"}))}>
+          <StyleOption value="flowers">Flowers</StyleOption><StyleOption value="water">Water bottles</StyleOption>
+        </StyleSelect>
+        {centres[diningTable.id]!=="water"&&<StyleSelect label="Fresh flower study"
+          value={tableStudy??""} onChange={next=>{
+            const value=next as Study|"";
             setStudies(old=>({...old,[diningTable.id]:value||undefined}));
           }}>
-          <option value="">Off · existing flowers</option><option value="study-rose">Layered rose</option>
-          <option value="study-tulip">Tall tulip</option><option value="study-marigold">Ruffled marigold (genda)</option>
-        </select></label>}
+          <StyleOption value="">Off · existing flowers</StyleOption><StyleOption value="study-rose">Layered rose</StyleOption>
+          <StyleOption value="study-tulip">Tall tulip</StyleOption><StyleOption value="study-marigold">Ruffled marigold (genda)</StyleOption>
+        </StyleSelect>}
       </>}
-    </div>
-    <details className="mt-3 rounded-md border border-ink/15 px-3 py-2 text-xs" open={styledObject?true:undefined}>
-      <summary className="cursor-pointer font-semibold">Style an individual object</summary>
-      <div className="mt-2 flex flex-wrap gap-3">
-        <label className={label}>Object<select aria-label="Object" className={select} value={styledObject?.id??""} onChange={e=>setInspected(e.target.value)}>
-          <option value="">Choose an object</option>
-          {venue.objects.map(o=><option value={o.id} key={o.id}>{o.label??o.id}</option>)}
-        </select></label>
-        {styledObject&&<label className={label}>Object theme<select aria-label="Object theme" className={select}
-          value={objectThemes[styledObject.id]??""} onChange={e=>changeObjectTheme(styledObject.id,e.target.value)}>
-          <option value="">Match the venue</option>{Object.entries(themes).map(([id,name])=><option key={id} value={id}>{name}</option>)}
-        </select></label>}
-        {canStyleStage&&<label className={label}>This stage setup<select aria-label="This stage setup" className={select}
-          value={stageLooks[styledObject.id]??"theme"} onChange={e=>changeObjectStage(styledObject.id,e.target.value)}>
-          <StageOptions object />
-        </select></label>}
-      </div>
-    </details>
+    </section>
+    <section className={panelSection} aria-label="Object styling">
+      <h3 className={panelHeading}>Style an individual object</h3>
+        <StyleSelect label="Object" value={styledObject?.id??""} onChange={next=>setInspected(next)}>
+          <StyleOption value="">Choose an object</StyleOption>
+          {venue.objects.map(o=><StyleOption value={o.id} key={o.id}>{o.label??o.id}</StyleOption>)}
+        </StyleSelect>
+        {styledObject&&<StyleSelect label="Object theme"
+          value={objectThemes[styledObject.id]??""} onChange={next=>changeObjectTheme(styledObject.id,next)}>
+          <StyleOption value="">Match the venue</StyleOption>{Object.entries(themes).map(([id,name])=><StyleOption key={id} value={id}>{name}</StyleOption>)}
+        </StyleSelect>}
+        {canStyleStage&&<StyleSelect label="This stage setup"
+          value={stageLooks[styledObject.id]??"theme"} onChange={next=>changeObjectStage(styledObject.id,next)}>
+          {stageOptions(true)}
+        </StyleSelect>}
+    </section>
+          <section className={panelSection} aria-label="Plan overlays">
+            <h3 className={panelHeading}>Plan overlays</h3>
+      <label className="flex items-center gap-2 pb-1 text-xs"><input type="checkbox" disabled={!plan} checked={heatmap} onChange={e=>setHeatmap(e.target.checked)}/> Warmth overlay</label>
+      <label className="flex items-center gap-2 pb-1 text-xs"><input type="checkbox" disabled={!plan} checked={accessResult} onChange={e=>setAccessResult(e.target.checked)}/> Wheelchair access result</label>
     {table&&details&&<div className="mt-2 text-xs" aria-live="polite">
       <p>{table.label??table.id} · {table.seats??0} seats · {table.wheelchairSpots??0} wheelchair spots</p>
       {accessResult&&typeof details.wheelchairRouteClear==="boolean"&&<p>Wheelchair route: {details.wheelchairRouteClear?"Clear in the seating plan":"Not clear in the seating plan"} · Exact route not provided</p>}
@@ -371,5 +420,23 @@ export default function VenueScene(){
       <summary>3D asset credit</summary>
       Oak Tree by <a href="https://vinish.dev/free-3d-models/trees#oak-tree">vinish.dev</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Adapted for Aasan.
     </details>}
+          </section>
+        </div>
+      </SheetContent>
+    </Sheet>
+    {(table||sangeet&&hasDance||mode==="walk")&&
+      <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-wrap items-end justify-between gap-2 sm:inset-x-3 sm:bottom-3">
+        <div className="pointer-events-auto flex flex-wrap gap-1" role="group" aria-label="Additional camera views">
+          {table&&<Button type="button" variant="outline" className="h-11 bg-card" aria-pressed={mode==="chair"}
+            onClick={()=>pickSeat({tableId:table.id,index:seatIndex})}>Seat view</Button>}
+          {sangeet&&hasDance&&<Button type="button" variant="outline" className="h-11 bg-card" onClick={viewSangeet}>Sangeet Zone</Button>}
+        </div>
+        {mode==="walk"&&<div className="pointer-events-auto inline-flex gap-0.5 rounded-xl border border-border bg-card/95 p-0.5 shadow-sm" role="group" aria-label="Walk controls">
+          <Button type="button" variant="ghost" size="icon" className="size-11" aria-label="Look left" title="Look left" onClick={()=>setLookOffset(s=>s+Math.PI/12)}><ChevronLeft aria-hidden="true" /></Button>
+          <Button type="button" variant="ghost" size="icon" className="size-11" aria-label="Step forward" title="Step forward" onClick={()=>moveWalk(1,0)}><ChevronUp aria-hidden="true" /></Button>
+          <Button type="button" variant="ghost" size="icon" className="size-11" aria-label="Step back" title="Step back" onClick={()=>moveWalk(-1,0)}><ChevronDown aria-hidden="true" /></Button>
+          <Button type="button" variant="ghost" size="icon" className="size-11" aria-label="Look right" title="Look right" onClick={()=>setLookOffset(s=>s-Math.PI/12)}><ChevronRight aria-hidden="true" /></Button>
+        </div>}
+      </div>}
   </section>;
 }
