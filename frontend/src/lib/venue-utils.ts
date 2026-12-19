@@ -316,12 +316,11 @@ export const PALETTE_ITEMS: PaletteItem[] = [
   },
   {
     type: "path",
-    name: "Path",
+    name: "Path / sidewalk",
     description: "Customizable walkway (e.g. Gate to Stage). Resize width & length or rotate.",
     group: "Access",
     defaultW: 1.5,
     defaultD: 8,
-    hidden: true,
   },
   {
     type: "heater",
