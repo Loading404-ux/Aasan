@@ -1,6 +1,239 @@
-import { PaletteItem, VenueData, VenueObject, VenueObjectType } from "@/types/venue";
+import {
+  AnchorFrom,
+  PaletteItem,
+  VenueData,
+  VenueObject,
+  VenueObjectType,
+  WallAnchor,
+  WallSide,
+} from "@/types/venue";
 
 export const GRID_STEP = 0.5;
+export const DEFAULT_WALL_CORNER_OFFSET = 3.0;
+export const LEGACY_WALL_SNAP_THRESHOLD = 0.5;
+
+export const WALL_OBJECT_TYPES: ReadonlySet<VenueObjectType> = new Set([
+  "gate",
+  "washroom",
+  "open_side",
+  "parking",
+]);
+
+export function isWallObjectType(type: VenueObjectType): boolean {
+  return WALL_OBJECT_TYPES.has(type);
+}
+
+/**
+ * Facing convention (documented in docs/CONTRACTS.md):
+ * 0° = +Y (south / down), 90° = -X (west / left), 180° = -Y (north / up), 270° = +X (east / right).
+ * Objects anchored to a wall face inward by default.
+ */
+export function getInwardFacing(wall: WallSide): number {
+  switch (wall) {
+    case "top":
+      return 0;
+    case "right":
+      return 90;
+    case "bottom":
+      return 180;
+    case "left":
+      return 270;
+  }
+}
+
+export function getObjectFacing(obj: VenueObject): number {
+  if (typeof obj.facing === "number" && Number.isFinite(obj.facing)) {
+    return ((obj.facing % 360) + 360) % 360;
+  }
+  if (obj.anchor) {
+    return getInwardFacing(obj.anchor.wall);
+  }
+  return ((obj.rotation ?? 0) % 360 + 360) % 360;
+}
+
+/** Unit vector pointing in the object's front direction. */
+export function getFacingVector(deg: number): { fx: number; fy: number } {
+  const rad = (deg * Math.PI) / 180;
+  return { fx: -Math.sin(rad), fy: Math.cos(rad) };
+}
+
+function getAnchorHalfSpanAlongWall(obj: VenueObject): number {
+  if (obj.r !== undefined) return obj.r;
+  return (obj.w ?? 2) / 2;
+}
+
+/** Positions an anchored object centred on its wall at the stored corner offset, facing inward. */
+export function applyWallAnchor(
+  obj: VenueObject,
+  venueWidth: number,
+  venueDepth: number
+): VenueObject {
+  if (!obj.anchor) return obj;
+  const { wall, from } = obj.anchor;
+  const wallLen = wall === "top" || wall === "bottom" ? venueWidth : venueDepth;
+  const halfSpan = getAnchorHalfSpanAlongWall(obj);
+  const minOffset = Math.min(halfSpan, wallLen / 2);
+  const maxOffset = Math.max(minOffset, wallLen - halfSpan);
+  const clampedOffset = Math.round(Math.max(minOffset, Math.min(maxOffset, obj.anchor.offset)) * 100) / 100;
+  const posAlong = from === "start" ? clampedOffset : wallLen - clampedOffset;
+
+  const inwardFacing = getInwardFacing(wall);
+  const rotation = inwardFacing;
+  const facing = inwardFacing;
+  // Deep wall rooms (washroom, parking) sit flush inside the wall so they never clip outside the canvas;
+  // thin openings (gate, open_side) remain centred on the wall edge.
+  const inset =
+    obj.type === "washroom" || obj.type === "parking" || obj.type === "stage" || obj.type === "buffet" || obj.type === "bar" || obj.type === "speaker"
+      ? (obj.r !== undefined ? obj.r : (obj.d ?? 0.5) / 2)
+      : 0;
+
+  let x = obj.x;
+  let y = obj.y;
+  if (wall === "top") {
+    x = posAlong;
+    y = inset;
+  } else if (wall === "bottom") {
+    x = posAlong;
+    y = venueDepth - inset;
+  } else if (wall === "left") {
+    x = inset;
+    y = posAlong;
+  } else {
+    x = venueWidth - inset;
+    y = posAlong;
+  }
+
+  return {
+    ...obj,
+    x: Math.round(x * 100) / 100,
+    y: Math.round(y * 100) / 100,
+    rotation,
+    facing,
+    anchor: { wall, from, offset: clampedOffset },
+  };
+}
+
+/** Snap an arbitrary point (e.g., drag position) to the nearest wall and compute corner-relative anchor. */
+export function snapPointToWallAnchor(
+  px: number,
+  py: number,
+  obj: VenueObject,
+  venueWidth: number,
+  venueDepth: number,
+  snapOffset?: number
+): WallAnchor {
+  const dists: { wall: WallSide; dist: number }[] = [
+    { wall: "top", dist: Math.abs(py) },
+    { wall: "bottom", dist: Math.abs(venueDepth - py) },
+    { wall: "left", dist: Math.abs(px) },
+    { wall: "right", dist: Math.abs(venueWidth - px) },
+  ];
+  dists.sort((a, b) => a.dist - b.dist);
+  // Allow dragging a wall object onto any wall by always snapping to the nearest wall
+  const wall = dists[0].wall;
+  const wallLen = wall === "top" || wall === "bottom" ? venueWidth : venueDepth;
+  const pos = wall === "top" || wall === "bottom" ? px : py;
+  const clampedPos = Math.max(0, Math.min(wallLen, pos));
+  const halfSpan = getAnchorHalfSpanAlongWall(obj);
+
+  const from: AnchorFrom = clampedPos <= wallLen / 2 ? "start" : "end";
+  const rawOffset =
+    snapOffset !== undefined
+      ? snapOffset
+      : from === "start"
+      ? clampedPos
+      : wallLen - clampedPos;
+  const minOffset = Math.min(halfSpan, wallLen / 2);
+  const maxOffset = Math.max(minOffset, wallLen - halfSpan);
+  const offset = Math.round(Math.max(minOffset, Math.min(maxOffset, rawOffset)) * 100) / 100;
+  return { wall, from, offset };
+}
+
+/** Snap a brand-new wall object to a wall at DEFAULT_WALL_CORNER_OFFSET (3 m) from the nearest corner. */
+export function attachDefaultWallAnchor(
+  obj: VenueObject,
+  venueWidth: number,
+  venueDepth: number,
+  hintX?: number,
+  hintY?: number
+): VenueObject {
+  const px = hintX ?? 0;
+  const py = hintY ?? DEFAULT_WALL_CORNER_OFFSET;
+  const dists: { wall: WallSide; dist: number }[] = [
+    { wall: "top", dist: Math.abs(py) },
+    { wall: "bottom", dist: Math.abs(venueDepth - py) },
+    { wall: "left", dist: Math.abs(px) },
+    { wall: "right", dist: Math.abs(venueWidth - px) },
+  ];
+  dists.sort((a, b) => a.dist - b.dist);
+  const wall = hintX === undefined && hintY === undefined ? "left" : dists[0].wall;
+  const wallLen = wall === "top" || wall === "bottom" ? venueWidth : venueDepth;
+  const pos = wall === "top" || wall === "bottom" ? px : py;
+  const from: AnchorFrom = pos <= wallLen / 2 ? "start" : "end";
+  const halfSpan = getAnchorHalfSpanAlongWall(obj);
+  const desired = Math.max(halfSpan, DEFAULT_WALL_CORNER_OFFSET);
+  const offset = Math.round(Math.min(desired, wallLen / 2) * 100) / 100;
+  return applyWallAnchor(
+    {
+      ...obj,
+      facing: undefined,
+      anchor: { wall, from, offset },
+    },
+    venueWidth,
+    venueDepth
+  );
+}
+
+/**
+ * Legacy migration helper: for venue JSON loaded without `anchor`,
+ * auto-anchor any wall object touching a wall (within 0.5 m).
+ */
+export function autoAnchorLegacyWallObjects(venue: VenueData): {
+  venue: VenueData;
+  anchoredIds: string[];
+} {
+  const anchoredIds: string[] = [];
+  const nextObjects = venue.objects.map((obj) => {
+    if (obj.anchor || !isWallObjectType(obj.type)) return obj;
+    const { hx, hy } = getObjectHalfExtents(obj);
+    const dTop = Math.abs(obj.y - hy);
+    const dBottom = Math.abs(venue.depth - (obj.y + hy));
+    const dLeft = Math.abs(obj.x - hx);
+    const dRight = Math.abs(venue.width - (obj.x + hx));
+    const candidates: { wall: WallSide; dist: number }[] = [
+      { wall: "top", dist: Math.min(dTop, Math.abs(obj.y)) },
+      { wall: "bottom", dist: Math.min(dBottom, Math.abs(venue.depth - obj.y)) },
+      { wall: "left", dist: Math.min(dLeft, Math.abs(obj.x)) },
+      { wall: "right", dist: Math.min(dRight, Math.abs(venue.width - obj.x)) },
+    ];
+    candidates.sort((a, b) => a.dist - b.dist);
+    const best = candidates[0];
+    if (best.dist > LEGACY_WALL_SNAP_THRESHOLD) return obj;
+
+    const wall = best.wall;
+    const wallLen = wall === "top" || wall === "bottom" ? venue.width : venue.depth;
+    const pos = wall === "top" || wall === "bottom" ? obj.x : obj.y;
+    const from: AnchorFrom = pos <= wallLen / 2 ? "start" : "end";
+    const halfSpan = getAnchorHalfSpanAlongWall(obj);
+    const rawOffset = from === "start" ? pos : wallLen - pos;
+    const offset = Math.round(Math.max(halfSpan, Math.min(wallLen - halfSpan, rawOffset)) * 100) / 100;
+    anchoredIds.push(obj.id);
+    return applyWallAnchor(
+      {
+        ...obj,
+        facing: undefined,
+        anchor: { wall, from, offset },
+      },
+      venue.width,
+      venue.depth
+    );
+  });
+
+  return {
+    venue: anchoredIds.length > 0 ? { ...venue, objects: nextObjects } : venue,
+    anchoredIds,
+  };
+}
 
 export const PALETTE_ITEMS: PaletteItem[] = [
   {
@@ -172,6 +405,9 @@ export function getObjectHalfExtents(obj: VenueObject): { hx: number; hy: number
 }
 
 export function clampToVenue(obj: VenueObject, venueWidth: number, venueDepth: number): VenueObject {
+  if (obj.anchor) {
+    return applyWallAnchor(obj, venueWidth, venueDepth);
+  }
   const { hx, hy } = getObjectHalfExtents(obj);
   const x = Math.max(hx, Math.min(venueWidth - hx, obj.x));
   const y = Math.max(hy, Math.min(venueDepth - hy, obj.y));
@@ -218,12 +454,23 @@ export const DEFAULT_VENUE: VenueData = {
   width: 40,
   depth: 30,
   objects: [
-    { id: "S1", type: "stage", x: 20, y: 2.5, w: 8, d: 4, rotation: 0 },
+    { id: "S1", type: "stage", x: 20, y: 2.5, w: 8, d: 4, rotation: 0, facing: 0 },
     { id: "DF1", type: "dance_floor", x: 20, y: 8.5, w: 6, d: 5, rotation: 0 },
-    { id: "G1", type: "gate", x: 1.5, y: 15, w: 3, d: 0.5, rotation: 90, draught: true },
+    {
+      id: "G1",
+      type: "gate",
+      x: 0,
+      y: 3,
+      w: 3,
+      d: 0.5,
+      rotation: 270,
+      facing: 270,
+      draught: true,
+      anchor: { wall: "left", from: "start", offset: 3 },
+    },
     { id: "H1", type: "heater", x: 10, y: 8, r: 0.5, rotation: 0 },
     { id: "T1", type: "table", shape: "round", x: 8, y: 6, r: 1.2, seats: 10, wheelchairSpots: 1, rotation: 0 },
     { id: "T2", type: "table", shape: "round", x: 12, y: 6, r: 1.2, seats: 10, wheelchairSpots: 0, rotation: 0 },
-    { id: "BF1", type: "buffet", x: 35, y: 12, w: 1.5, d: 6, rotation: 0, serves: "both" },
+    { id: "BF1", type: "buffet", x: 35, y: 12, w: 6, d: 1.5, rotation: 90, facing: 90, serves: "both" },
   ],
 };

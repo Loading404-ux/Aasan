@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import {
@@ -19,6 +19,8 @@ import {
   Trash2,
   Undo2,
   Upload,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { ObjectPalette } from "@/components/ObjectPalette";
 import { PropertiesPanel } from "@/components/PropertiesPanel";
@@ -38,7 +40,15 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { detectOverlaps } from "@/lib/venue-utils";
-import { detectAutoTableConflicts } from "@/lib/table-layout";
+import { detectAutoTableConflicts, detectOutOfBounds } from "@/lib/table-layout";
+import {
+  isSoundMuted,
+  playClick,
+  playPillSlide,
+  playSave,
+  setSoundMuted,
+  subscribeSoundMuted,
+} from "@/lib/sound";
 import { useEventStore, WorkflowStep } from "@/store/useEventStore";
 
 function CanvasSkeleton() {
@@ -122,6 +132,7 @@ export default function VenueEditorPage() {
   const selectedId = useEventStore((s) => s.selectedId);
   const snapEnabled = useEventStore((s) => s.snapEnabled);
   const reflowNotice = useEventStore((s) => s.reflowNotice);
+  const venueGrowOffer = useEventStore((s) => s.venueGrowOffer);
   const cloudEventId = useEventStore((s) => s.cloudEventId);
   const cloudVersion = useEventStore((s) => s.cloudVersion);
   const rules = useEventStore((s) => s.rules);
@@ -146,13 +157,21 @@ export default function VenueEditorPage() {
   const loadFromCloudRecord = useEventStore((s) => s.loadFromCloudRecord);
   const reflowConflicts = useEventStore((s) => s.reflowConflicts);
   const dismissReflowNotice = useEventStore((s) => s.dismissReflowNotice);
+  const dismissVenueGrowOffer = useEventStore((s) => s.dismissVenueGrowOffer);
   const exportEventJson = useEventStore((s) => s.exportEventJson);
   const importEventJson = useEventStore((s) => s.importEventJson);
 
   const [saving, setSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [isDark, setIsDark] = useState(false);
+  const muted = useSyncExternalStore(subscribeSoundMuted, isSoundMuted, () => false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function toggleMute() {
+    const next = !muted;
+    setSoundMuted(next);
+    if (!next) playClick();
+  }
 
   function toggleTheme() {
     setIsDark((prev) => {
@@ -185,6 +204,14 @@ export default function VenueEditorPage() {
     [venue, clearances]
   );
   const conflictCount = conflictingAutoIds.size;
+  const outOfBoundsItems = useMemo(
+    () => detectOutOfBounds(venue, clearances),
+    [venue, clearances]
+  );
+  const outOfBoundsIds = useMemo(
+    () => new Set(outOfBoundsItems.map((i) => i.id)),
+    [outOfBoundsItems]
+  );
 
   useEffect(() => {
     function measure() {
@@ -241,6 +268,7 @@ export default function VenueEditorPage() {
     a.download = "aasan-event.json";
     a.click();
     URL.revokeObjectURL(url);
+    playSave();
     toast.success("Exported aasan-event.json");
   }
 
@@ -290,6 +318,7 @@ export default function VenueEditorPage() {
         }
         setCloudMeta(data.event.eventId, data.event.version);
         setLastSavedAt("just now");
+        playSave();
         toast.success(`Saved to cloud (v${data.event.version})`);
       } else {
         const res = await fetch("/api/events", {
@@ -311,6 +340,7 @@ export default function VenueEditorPage() {
         const url = new URL(window.location.href);
         url.searchParams.set("event", data.event.eventId);
         window.history.replaceState({}, "", url.toString());
+        playSave();
         toast.success("Saved to cloud — shareable URL updated");
       }
     } catch {
@@ -367,7 +397,7 @@ export default function VenueEditorPage() {
   const nextStep = currentIndex < STEPS.length - 1 ? STEPS[currentIndex + 1] : null;
 
   let continueDisabledReason: string | null = null;
-  if (activeStep === "guests" && guests.length === 0) {
+  if ((activeStep === "guests" || activeStep === "rules") && guests.length === 0) {
     continueDisabledReason = "Upload guests or load demo to continue";
   } else if (activeStep === "guests" && hasUnknownHinglishCount) {
     continueDisabledReason = "Confirm unknown guest counts before continuing";
@@ -418,7 +448,7 @@ export default function VenueEditorPage() {
             <div className="leading-tight">
               <h1 className="text-sm font-bold tracking-tight text-ink">Aasan</h1>
               <p className="text-[11px] text-muted-foreground tabular-nums">
-                {venue.width}×{venue.depth}m · {stats.tables}t · {stats.seats}s · {guests.length}g
+                {venue.width}×{venue.depth}m · {stats.tables}t · {stats.seats}s · {guests.length}g · {stats.wheelchair} WC
               </p>
             </div>
             {conflictingAutoIds.size > 0 ? (
@@ -433,6 +463,12 @@ export default function VenueEditorPage() {
                   {overlappingIds.size} overlap
                 </Badge>
               )
+            )}
+            {outOfBoundsItems.length > 0 && (
+              <Badge variant="destructive" className="gap-1 ml-1">
+                <AlertTriangle className="size-3" />
+                {outOfBoundsItems.length} out of bounds
+              </Badge>
             )}
           </div>
 
@@ -468,7 +504,12 @@ export default function VenueEditorPage() {
                       stepBtnRefs.current[step.id] = el;
                     }}
                     type="button"
-                    onClick={() => setActiveStep(step.id)}
+                    onClick={() => {
+                      if (activeStep !== step.id) {
+                        playPillSlide(index > currentIndex ? 1 : -1);
+                      }
+                      setActiveStep(step.id);
+                    }}
                     className={`relative z-10 px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring/40 flex items-center gap-1.5 whitespace-nowrap ${
                       isActive ? "text-ivory" : "text-ink/75 hover:text-ink"
                     }`}
@@ -525,6 +566,26 @@ export default function VenueEditorPage() {
               />
               <TooltipContent>
                 {lastSavedAt ? `Saved to cloud ${lastSavedAt}` : "Unsaved changes"}
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={toggleMute}
+                    aria-label={muted ? "Unmute sound effects" : "Mute sound effects"}
+                    className="aasan-press"
+                  />
+                }
+              >
+                {muted ? <VolumeX className="size-4 text-muted-foreground" /> : <Volume2 className="size-4" />}
+              </TooltipTrigger>
+              <TooltipContent>
+                {muted ? "Unmute sound effects" : "Mute sound effects"}
               </TooltipContent>
             </Tooltip>
 
@@ -694,6 +755,33 @@ export default function VenueEditorPage() {
           </div>
         )}
 
+        {activeStep === "venue" && venueGrowOffer && conflictingAutoIds.size === 0 && (
+          <div className="aasan-fade-up mx-3 mt-2 shrink-0 rounded-xl border border-peacock/35 bg-peacock/10 px-4 py-2 flex items-center justify-between text-xs text-peacock">
+            <span className="font-medium">
+              Venue grew. Re-flow auto tables into the extra space?
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={dismissVenueGrowOffer}
+                className="text-xs underline cursor-pointer"
+              >
+                Keep as is
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  reflowConflicts();
+                  toast.info("Re-flow complete");
+                }}
+                className="aasan-press px-3 py-1 rounded-lg bg-peacock text-ivory hover:bg-peacock/90 font-semibold cursor-pointer"
+              >
+                Re-flow
+              </button>
+            </div>
+          </div>
+        )}
+
         {activeStep === "venue" && reflowNotice && (
           <div className="aasan-fade-up mx-3 mt-2 shrink-0 rounded-xl border border-peacock/30 bg-peacock/12 px-4 py-2 flex items-center justify-between text-xs text-peacock">
             <span className="font-medium">{reflowNotice}</span>
@@ -717,6 +805,9 @@ export default function VenueEditorPage() {
                   venue={venue}
                   selectedId={selectedId}
                   overlappingIds={overlappingIds}
+                  outOfBoundsIds={outOfBoundsIds}
+                  clearances={clearances}
+                  showClearances
                   snapEnabled={snapEnabled}
                   onSelect={setSelectedId}
                   onUpdateObject={updateVenueObject}
@@ -759,7 +850,7 @@ export default function VenueEditorPage() {
         </div>
 
         {/* Modern Floating Footer */}
-        <footer className="mx-3 mb-2.5 h-12 shrink-0 rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-[0_8px_24px_-16px_rgba(26,24,38,0.22)] px-4 flex items-center justify-between">
+        <footer className="mx-3 mb-2.5 h-12 shrink-0 rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-[0_8px_24px_-16px_rgba(26,24,38,0.22)] pl-4 pr-16 flex items-center justify-between">
           <div>
             {prevStep && (
               <Button

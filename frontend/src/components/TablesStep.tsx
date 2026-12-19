@@ -10,8 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { clampToVenue, detectOverlaps } from "@/lib/venue-utils";
-import { ClearanceConfig, LayoutStyle } from "@/lib/table-layout";
+import { Switch } from "@/components/ui/switch";
+import { applyWallAnchor, detectOverlaps } from "@/lib/venue-utils";
+import { ClearanceConfig, detectOutOfBounds, LayoutStyle } from "@/lib/table-layout";
 import { useEventStore } from "@/store/useEventStore";
 
 const VenueCanvas = dynamic(
@@ -47,6 +48,8 @@ export function TablesStep() {
   );
   const [showClearances, setShowClearances] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
+  const [showAisles, setShowAisles] = useState(true);
+  const [autoAisles, setAutoAisles] = useState(true);
 
   const activeMode = draft?.mode ?? "keep";
   const previewVenue = draft?.venue ?? venue;
@@ -111,6 +114,15 @@ export function TablesStep() {
     [previewVenue.objects]
   );
 
+  const outOfBoundsItems = useMemo(
+    () => detectOutOfBounds(previewVenue, clearances),
+    [previewVenue, clearances]
+  );
+  const outOfBoundsIds = useMemo(
+    () => new Set(outOfBoundsItems.map((i) => i.id)),
+    [outOfBoundsItems]
+  );
+
   function runLayout(
     targetMode: "keep" | "replace",
     overrides?: {
@@ -120,6 +132,7 @@ export function TablesStep() {
       nextClearances?: ClearanceConfig;
       widerBy?: number;
       deeperBy?: number;
+      nextAutoAisles?: boolean;
     }
   ) {
     setConfirmReplace(false);
@@ -127,10 +140,12 @@ export function TablesStep() {
     const nextClearances = overrides?.nextClearances ?? clearances;
     const nextShape = overrides?.shape ?? draft?.tableShape ?? "round";
     const nextStyle = overrides?.style ?? layoutStyle;
+    const nextAutoAisles = overrides?.nextAutoAisles ?? autoAisles;
 
     if (overrides?.seats) setSeatsPerTable(overrides.seats);
     if (overrides?.style) setLayoutStyle(overrides.style);
     if (overrides?.nextClearances) setClearances(overrides.nextClearances);
+    if (overrides?.nextAutoAisles !== undefined) setAutoAisles(overrides.nextAutoAisles);
 
     let nextVenueBase = venue;
     if (overrides?.widerBy || overrides?.deeperBy) {
@@ -140,7 +155,9 @@ export function TablesStep() {
       nextVenueBase = {
         width: nextWidth,
         depth: nextDepth,
-        objects: venue.objects.map((o) => clampToVenue(o, nextWidth, nextDepth)),
+        objects: venue.objects.map((o) =>
+          o.anchor ? applyWallAnchor(o, nextWidth, nextDepth) : o
+        ),
       };
     }
 
@@ -153,6 +170,7 @@ export function TablesStep() {
       layoutStyle: nextStyle,
       clearances: nextClearances,
       venueOverride: nextVenueBase,
+      autoAisles: nextAutoAisles,
     });
   }
 
@@ -273,6 +291,34 @@ export function TablesStep() {
                   Compact
                 </button>
               </div>
+
+              <div className="pt-2 border-t border-border/60 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <Label htmlFor="tbl-auto-aisles" className="text-xs">Auto aisles</Label>
+                  <Switch
+                    id="tbl-auto-aisles"
+                    checked={autoAisles}
+                    onCheckedChange={(checked) =>
+                      runLayout(activeMode, { nextAutoAisles: Boolean(checked) })
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <Label htmlFor="tbl-show-aisles" className="text-xs">Show aisles</Label>
+                  <Switch
+                    id="tbl-show-aisles"
+                    checked={showAisles}
+                    onCheckedChange={(checked) => setShowAisles(Boolean(checked))}
+                  />
+                </div>
+                {draft && (
+                  <p className="text-[11px] text-muted-foreground tabular-nums">
+                    Aisle area: <strong className="text-ink">{draft.aisleAreaShare}%</strong> ·{" "}
+                    With aisles: <strong className="text-ink">{draft.tablesWithAisles}</strong> ·{" "}
+                    Without: <strong className="text-ink">{draft.tablesWithoutAisles}</strong>
+                  </p>
+                )}
+              </div>
             </CardContent>
           </Card>
 
@@ -325,19 +371,27 @@ export function TablesStep() {
                     [
                       ["speakerSide", "Speaker side"],
                       ["speakerFront", "Speaker front"],
+                      ["speakerBack", "Speaker back"],
                       ["speakerRoundRadius", "Speaker round r"],
                       ["barFront", "Bar front"],
                       ["barSide", "Bar side"],
-                      ["buffet", "Buffet"],
+                      ["barBack", "Bar back"],
+                      ["buffetFront", "Buffet front"],
+                      ["buffetBack", "Buffet back"],
+                      ["buffetSide", "Buffet side"],
                       ["danceFloor", "Dance floor"],
                       ["stageFront", "Stage front"],
                       ["stageSide", "Stage side"],
                       ["stageBack", "Stage back"],
-                      ["gate", "Gate"],
-                      ["washroom", "Washroom"],
+                      ["gateFront", "Gate front"],
+                      ["gateSide", "Gate side"],
+                      ["washroomFront", "Washroom front"],
+                      ["washroomSide", "Washroom side"],
+                      ["openSide", "Open side"],
                       ["heater", "Heater"],
                       ["mainAisleStage", "Aisle gate→stage"],
                       ["mainAisleBuffet", "Aisle gate→buffet"],
+                      ["accessPathWidth", "Access path"],
                       ["crossAisle", "Cross aisle"],
                       ["tableAisle", "Table aisle"],
                       ["chairDepth", "Chair depth"],
@@ -366,6 +420,38 @@ export function TablesStep() {
               </Card>
             )}
           </div>
+
+          {outOfBoundsItems.length > 0 && (
+            <Alert variant="destructive" className="py-2.5">
+              <AlertCircle className="size-4" />
+              <AlertTitle className="text-xs font-semibold">
+                {outOfBoundsItems.length} out of bounds
+              </AlertTitle>
+              <AlertDescription className="text-[11px] space-y-1">
+                {outOfBoundsItems.slice(0, 6).map((item) => (
+                  <div key={item.id}>
+                    <span className="font-semibold">{item.label}</span>: {item.reason}
+                  </div>
+                ))}
+                {outOfBoundsItems.length > 6 && (
+                  <div>+{outOfBoundsItems.length - 6} more</div>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {draft && draft.orphanIds.length > 0 && (
+            <Alert className="py-2.5 border-marigold/40 bg-marigold/10">
+              <AlertCircle className="size-4 text-marigold" />
+              <AlertTitle className="text-xs font-semibold">
+                {draft.orphanIds.length} isolated{" "}
+                {draft.orphanIds.length === 1 ? "table" : "tables"}
+              </AlertTitle>
+              <AlertDescription className="text-[11px]">
+                {draft.orphanIds.join(", ")} had fewer than 2 neighbours within 6 m.
+              </AlertDescription>
+            </Alert>
+          )}
 
           {/* Actions */}
           <div className="space-y-2">
@@ -544,8 +630,12 @@ export function TablesStep() {
           venue={previewVenue}
           selectedId={null}
           overlappingIds={overlappingIds}
+          outOfBoundsIds={outOfBoundsIds}
+          clearances={clearances}
+          showClearances
           snapEnabled={true}
           aisles={draft?.aisles}
+          showAisles={showAisles}
           onSelect={() => {}}
           onUpdateObject={() => {}}
           onDropNewObject={() => {}}

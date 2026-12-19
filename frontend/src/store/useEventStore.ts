@@ -3,7 +3,15 @@
 import { create } from "zustand";
 import { GuestRow, GuestValidationError, GuestValidationWarning } from "@/types/guest";
 import { PaletteItem, VenueData, VenueObject } from "@/types/venue";
-import { clampToVenue, DEFAULT_VENUE, generateNextId } from "@/lib/venue-utils";
+import {
+  applyWallAnchor,
+  attachDefaultWallAnchor,
+  autoAnchorLegacyWallObjects,
+  clampToVenue,
+  DEFAULT_VENUE,
+  generateNextId,
+  isWallObjectType,
+} from "@/lib/venue-utils";
 import { generateSyntheticGuests } from "@/lib/guest-csv";
 import {
   ClearanceConfig,
@@ -33,15 +41,15 @@ export const DEFAULT_RULE_ROWS: RuleRowItem[] = [
   { id: "hard_avoid", label: "Hard avoid pairs never share a table", type: "hard", weight: 5, enabled: true },
   { id: "hard_wheelchair", label: "Wheelchair spots + clear 0.9 m route", type: "hard", weight: 5, enabled: true },
   { id: "hard_pin", label: "Pinned seats stay locked", type: "hard", weight: 5, enabled: true },
-  { id: "soft_elder_warmth", label: "Elder / mobility at warm tables", type: "soft", weight: 4, enabled: true, softKey: "elderWarmth" },
-  { id: "soft_avoid_dist", label: "Avoid pairs as far apart as possible", type: "soft", weight: 3, enabled: true, softKey: "avoidDistance" },
-  { id: "soft_vip_stage", label: "VIP / close family near stage", type: "soft", weight: 3, enabled: true, softKey: "vipStage" },
-  { id: "soft_hh_together", label: "Split households at adjacent tables", type: "soft", weight: 4, enabled: true, softKey: "householdTogether" },
+  { id: "soft_elder_warmth", label: "Elder / mobility at warm tables", type: "soft", weight: 3, enabled: true, softKey: "elderWarmth" },
+  { id: "soft_avoid_dist", label: "Avoid pairs as far apart as possible", type: "soft", weight: 2, enabled: true, softKey: "avoidDistance" },
+  { id: "soft_vip_stage", label: "VIP / close family near stage", type: "soft", weight: 2, enabled: true, softKey: "vipStage" },
+  { id: "soft_hh_together", label: "Split households at adjacent tables", type: "soft", weight: 2, enabled: true, softKey: "householdTogether" },
   { id: "soft_same_side", label: "Same side & friend groups together", type: "soft", weight: 3, enabled: true, softKey: "sameSideAge" },
   { id: "soft_compactness", label: "Cluster compactness (side & friend groups)", type: "soft", weight: 2, enabled: true, softKey: "clusterCompactness" },
-  { id: "soft_children_bar", label: "Children away from bar", type: "soft", weight: 3, enabled: true, softKey: "childrenFromBar" },
-  { id: "soft_diet_prox", label: "Diet proximity to matching buffet", type: "soft", weight: 3, enabled: true, softKey: "dietProximity" },
-  { id: "soft_jain_nonveg", label: "Jain households far from non-veg & bar", type: "soft", weight: 3, enabled: true, softKey: "jainFarNonveg" },
+  { id: "soft_children_bar", label: "Children away from bar", type: "soft", weight: 2, enabled: true, softKey: "childrenFromBar" },
+  { id: "soft_diet_prox", label: "Diet proximity to matching buffet", type: "soft", weight: 2, enabled: true, softKey: "dietProximity" },
+  { id: "soft_jain_nonveg", label: "Jain households far from non-veg & bar", type: "soft", weight: 2, enabled: true, softKey: "jainFarNonveg" },
   { id: "soft_speaker", label: "Seniors away from speakers", type: "soft", weight: 5, enabled: true, softKey: "speakerNoise" },
   { id: "soft_speaker_all", label: "Speaker noise (all guests)", type: "soft", weight: 1, enabled: true, softKey: "speakerNoiseAll" },
   { id: "soft_move_cost", label: "Replan move cost (minimise moves)", type: "soft", weight: 5, enabled: true, softKey: "moveCost" },
@@ -62,6 +70,10 @@ export interface TablesDraft {
   totalFittedTables: number;
   totalTablesNeeded: number;
   shortSeats: number;
+  orphanIds: string[];
+  aisleAreaShare: number;
+  tablesWithoutAisles: number;
+  tablesWithAisles: number;
   fitMessage: string | null;
 }
 
@@ -89,6 +101,7 @@ interface EventStoreState {
   selectedId: string | null;
   snapEnabled: boolean;
   reflowNotice: string | null;
+  venueGrowOffer: boolean;
 
   setActiveStep: (step: WorkflowStep) => void;
   setSelectedId: (id: string | null) => void;
@@ -138,12 +151,14 @@ interface EventStoreState {
     layoutStyle?: LayoutStyle;
     clearances?: ClearanceConfig;
     venueOverride?: VenueData;
+    autoAisles?: boolean;
   }) => void;
   discardDraft: () => void;
   applyDraft: () => void;
 
   reflowConflicts: () => void;
   dismissReflowNotice: () => void;
+  dismissVenueGrowOffer: () => void;
 
   exportEventJson: () => string;
   importEventJson: (raw: unknown) => boolean;
@@ -173,6 +188,7 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
   selectedId: null,
   snapEnabled: true,
   reflowNotice: null,
+  venueGrowOffer: false,
 
   setActiveStep: (step) => set({ activeStep: step }),
   setSelectedId: (id) => set({ selectedId: id }),
@@ -194,26 +210,25 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
   addVenueObject: (item, x, y) =>
     set((state) => {
       const id = generateNextId(item.type, state.venue.objects);
-      const newObj: VenueObject = clampToVenue(
-        {
-          id,
-          type: item.type,
-          shape: item.shape,
-          x: x ?? state.venue.width / 2,
-          y: y ?? state.venue.depth / 2,
-          rotation: 0,
-          r: item.defaultR,
-          w: item.defaultW,
-          d: item.defaultD,
-          seats: item.defaultSeats,
-          wheelchairSpots: item.defaultWheelchairSpots,
-          draught: item.defaultDraught,
-          source: item.type === "table" ? "manual" : undefined,
-          serves: item.type === "buffet" ? "both" : undefined,
-        },
-        state.venue.width,
-        state.venue.depth
-      );
+      const baseObj: VenueObject = {
+        id,
+        type: item.type,
+        shape: item.shape,
+        x: x ?? state.venue.width / 2,
+        y: y ?? state.venue.depth / 2,
+        rotation: 0,
+        r: item.defaultR,
+        w: item.defaultW,
+        d: item.defaultD,
+        seats: item.defaultSeats,
+        wheelchairSpots: item.defaultWheelchairSpots,
+        draught: item.defaultDraught,
+        source: item.type === "table" ? "manual" : undefined,
+        serves: item.type === "buffet" ? "both" : undefined,
+      };
+      const newObj = isWallObjectType(item.type)
+        ? attachDefaultWallAnchor(baseObj, state.venue.width, state.venue.depth, x, y)
+        : clampToVenue(baseObj, state.venue.width, state.venue.depth);
       return {
         history: [...state.history.slice(-29), state.venue],
         future: [],
@@ -259,16 +274,27 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
     })),
 
   updateVenueSize: (width, depth) =>
-    set((state) => ({
-      history: [...state.history.slice(-29), state.venue],
-      future: [],
-      reflowNotice: null,
-      venue: {
-        width,
-        depth,
-        objects: state.venue.objects.map((o) => clampToVenue(o, width, depth)),
-      },
-    })),
+    set((state) => {
+      const grew = width > state.venue.width || depth > state.venue.depth;
+      const hasAutoTables = state.venue.objects.some(
+        (o) => o.type === "table" && o.source === "auto"
+      );
+      return {
+        history: [...state.history.slice(-29), state.venue],
+        future: [],
+        reflowNotice: null,
+        venueGrowOffer: grew && hasAutoTables ? true : state.venueGrowOffer,
+        venue: {
+          width,
+          depth,
+          // Anchored wall objects stay on their wall with the same corner offset.
+          // Unanchored objects keep their (x, y) and are flagged Out of bounds if outside.
+          objects: state.venue.objects.map((o) =>
+            o.anchor ? applyWallAnchor(o, width, depth) : o
+          ),
+        },
+      };
+    }),
 
   clearVenue: () =>
     set((state) => {
@@ -354,11 +380,12 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
   setCloudMeta: (eventId, version) =>
     set({ cloudEventId: eventId, cloudVersion: version }),
 
-  loadFromCloudRecord: (record) =>
+  loadFromCloudRecord: (record) => {
+    const migrated = autoAnchorLegacyWallObjects(record.venue);
     set({
       cloudEventId: record.eventId,
       cloudVersion: record.version,
-      venue: record.venue,
+      venue: migrated.venue,
       guests: Array.isArray(record.guests) ? record.guests : [],
       guestErrors: [],
       guestWarnings: [],
@@ -369,8 +396,13 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
       history: [],
       future: [],
       selectedId: null,
-      reflowNotice: null,
-    }),
+      venueGrowOffer: false,
+      reflowNotice:
+        migrated.anchoredIds.length > 0
+          ? `Auto-anchored legacy wall objects: ${migrated.anchoredIds.join(", ")}.`
+          : null,
+    });
+  },
 
   generateDraft: ({
     mode,
@@ -381,6 +413,7 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
     layoutStyle = "tidy",
     clearances,
     venueOverride,
+    autoAisles = true,
   }) => {
     const state = get();
     const activeClearances = clearances ?? state.clearances;
@@ -402,6 +435,7 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
       tableShape,
       layoutStyle,
       clearances: activeClearances,
+      autoAisles,
     });
 
     set({
@@ -421,6 +455,10 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
         totalFittedTables: result.totalFittedTables,
         totalTablesNeeded: result.totalTablesNeeded,
         shortSeats: result.shortSeats,
+        orphanIds: result.orphanIds,
+        aisleAreaShare: result.aisleAreaShare,
+        tablesWithoutAisles: result.tablesWithoutAisles,
+        tablesWithAisles: result.tablesWithAisles,
         fitMessage: result.fitMessage,
       },
     });
@@ -454,11 +492,15 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
         history: [...state.history.slice(-29), state.venue],
         future: [],
         venue: result.nextVenue,
-        reflowNotice: `Re-flowed ${result.movedCount} auto tables: ${result.beforeConflicts} conflicting -> ${result.afterConflicts} conflicting.`,
+        venueGrowOffer: false,
+        reflowNotice: `Re-flowed ${result.movedCount} auto tables: ${result.beforeConflicts} conflicting -> ${result.afterConflicts} conflicting${
+          result.orphanIds.length > 0 ? ` (${result.orphanIds.length} isolated)` : ""
+        }.`,
       };
     }),
 
   dismissReflowNotice: () => set({ reflowNotice: null }),
+  dismissVenueGrowOffer: () => set({ venueGrowOffer: false }),
 
   exportEventJson: () => {
     const state = get();
@@ -486,10 +528,11 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
     const nextVenue = parsed.venue ?? parsed;
     if (!nextVenue || !Array.isArray(nextVenue.objects)) return false;
 
+    const migrated = autoAnchorLegacyWallObjects(nextVenue);
     set((state) => ({
       history: [...state.history.slice(-29), state.venue],
       future: [],
-      venue: nextVenue,
+      venue: migrated.venue,
       guests: Array.isArray(parsed.guests) ? parsed.guests : state.guests,
       guestErrors: Array.isArray(parsed.guests) ? [] : state.guestErrors,
       guestWarnings: [],
@@ -497,7 +540,11 @@ export const useEventStore = create<EventStoreState>()((set, get) => ({
       latestPlan: parsed.latestPlan ?? null,
       draft: null,
       selectedId: null,
-      reflowNotice: null,
+      venueGrowOffer: false,
+      reflowNotice:
+        migrated.anchoredIds.length > 0
+          ? `Auto-anchored legacy wall objects: ${migrated.anchoredIds.join(", ")}.`
+          : null,
     }));
     return true;
   },

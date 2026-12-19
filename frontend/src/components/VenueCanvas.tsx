@@ -28,16 +28,27 @@ import {
 } from "@/components/ui/tooltip";
 import { PaletteItem, VenueData, VenueObject } from "@/types/venue";
 import type { SolvePlan } from "@/engine/models";
-import type { MainAisle } from "@/lib/table-layout";
-import { clampToVenue, getRoundTableRadius, snapToGrid } from "@/lib/venue-utils";
+import type { ClearanceConfig, MainAisle } from "@/lib/table-layout";
+import { getVenueClearances } from "@/lib/table-layout";
+import {
+  applyWallAnchor,
+  clampToVenue,
+  getRoundTableRadius,
+  snapPointToWallAnchor,
+  snapToGrid,
+} from "@/lib/venue-utils";
 
 interface VenueCanvasProps {
   venue: VenueData;
   selectedId: string | null;
   overlappingIds: Set<string>;
+  outOfBoundsIds?: Set<string>;
+  clearances?: ClearanceConfig;
+  showClearances?: boolean;
   snapEnabled: boolean;
   readOnly?: boolean;
   aisles?: MainAisle[];
+  showAisles?: boolean;
   planOverlay?: {
     plan: SolvePlan;
     showHeatmap: boolean;
@@ -133,9 +144,13 @@ export function VenueCanvas({
   venue,
   selectedId,
   overlappingIds,
+  outOfBoundsIds,
+  clearances,
+  showClearances = false,
   snapEnabled,
   readOnly = false,
   aisles,
+  showAisles = true,
   planOverlay,
   onSelect,
   onUpdateObject,
@@ -286,6 +301,29 @@ export function VenueCanvas({
           )}
         </div>
 
+        <div className="hidden lg:flex items-center gap-3 text-[11px] text-muted-foreground">
+          {showClearances && clearances && (
+            <>
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2 rounded-xs bg-[#E8A317]/50 border border-[#E8A317]" />
+                Stage
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2 rounded-xs bg-[#7BA7C7]/50 border border-[#7BA7C7]" />
+                Gate/WC
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2 rounded-xs bg-[#0F6E73]/40 border border-[#0F6E73]" />
+                Bar/Buffet/DF
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2 rounded-xs bg-[#B0185A]/40 border border-[#B0185A]" />
+                Speaker
+              </span>
+            </>
+          )}
+        </div>
+
         <div className="flex items-center gap-1">
           <Tooltip>
             <TooltipTrigger
@@ -411,26 +449,101 @@ export function VenueCanvas({
 
           {/* Objects Layer */}
           <Layer>
-            {aisles &&
-              aisles.map((a) => (
-                <Line
-                  key={a.id}
-                  points={[
-                    a.ax * PX_PER_M,
-                    a.ay * PX_PER_M,
-                    a.bx * PX_PER_M,
-                    a.by * PX_PER_M,
-                  ]}
-                  stroke="#0F6E73"
-                  strokeWidth={a.width * PX_PER_M}
-                  opacity={0.12}
-                  lineCap="butt"
-                  listening={false}
-                />
-              ))}
+            {/* Oriented Clearance Overlay */}
+            {showClearances &&
+              clearances &&
+              getVenueClearances(venue, clearances).map((shape) => {
+                if (shape.kind === "circle") {
+                  if (shape.r <= 0.6) return null;
+                  return (
+                    <Circle
+                      key={`clr-${shape.objectId}`}
+                      x={shape.cx * PX_PER_M}
+                      y={shape.cy * PX_PER_M}
+                      radius={shape.r * PX_PER_M}
+                      fill="#B0185A"
+                      opacity={0.07}
+                      stroke="#B0185A"
+                      strokeWidth={1}
+                      dash={[4, 4]}
+                      listening={false}
+                    />
+                  );
+                }
+                const fill =
+                  shape.objectType === "speaker"
+                    ? "#B0185A"
+                    : shape.objectType === "gate" || shape.objectType === "washroom"
+                    ? "#7BA7C7"
+                    : shape.objectType === "stage"
+                    ? "#E8A317"
+                    : "#0F6E73";
+                return (
+                  <Group
+                    key={`clr-${shape.objectId}`}
+                    x={shape.cx * PX_PER_M}
+                    y={shape.cy * PX_PER_M}
+                    rotation={shape.facing}
+                    listening={false}
+                  >
+                    <Rect
+                      x={shape.minX * PX_PER_M}
+                      y={shape.minY * PX_PER_M}
+                      width={(shape.maxX - shape.minX) * PX_PER_M}
+                      height={(shape.maxY - shape.minY) * PX_PER_M}
+                      fill={fill}
+                      opacity={0.09}
+                      stroke={fill}
+                      strokeWidth={1}
+                      dash={[4, 4]}
+                      cornerRadius={3}
+                    />
+                  </Group>
+                );
+              })}
+            {showAisles &&
+              aisles &&
+              aisles.map((a) => {
+                const flatPts =
+                  a.points && a.points.length >= 2
+                    ? a.points.flatMap((p) => [p.x * PX_PER_M, p.y * PX_PER_M])
+                    : [
+                        a.ax * PX_PER_M,
+                        a.ay * PX_PER_M,
+                        a.bx * PX_PER_M,
+                        a.by * PX_PER_M,
+                      ];
+                return (
+                  <Line
+                    key={a.id}
+                    points={flatPts}
+                    stroke={a.kind === "access" ? "#7BA7C7" : "#0F6E73"}
+                    strokeWidth={a.width * PX_PER_M}
+                    opacity={a.kind === "access" ? 0.16 : 0.13}
+                    lineCap="square"
+                    lineJoin="miter"
+                    listening={false}
+                  />
+                );
+              })}
             {venue.objects.map((obj) => {
+              if (obj.type === "path" && obj.kind === "aisle" && obj.points && obj.points.length >= 2) {
+                if (!showAisles) return null;
+                return (
+                  <Line
+                    key={obj.id}
+                    points={obj.points.flatMap((p) => [p.x * PX_PER_M, p.y * PX_PER_M])}
+                    stroke="#0F6E73"
+                    strokeWidth={(obj.w ?? 1.5) * PX_PER_M}
+                    opacity={0.12}
+                    lineCap="square"
+                    lineJoin="miter"
+                    listening={false}
+                  />
+                );
+              }
               const isSelected = obj.id === selectedId;
-              const isOverlap = overlappingIds.has(obj.id);
+              const isOverlap = overlappingIds.has(obj.id) || (outOfBoundsIds?.has(obj.id) ?? false);
               let colors = getObjectColors(obj, isSelected, isOverlap);
 
               let planIcons = "";
@@ -502,16 +615,33 @@ export function VenueCanvas({
                   onDragEnd={(e) => {
                     const nextX = snapToGrid(e.target.x() / PX_PER_M, snapEnabled);
                     const nextY = snapToGrid(e.target.y() / PX_PER_M, snapEnabled);
-                    const clamped = clampToVenue(
-                      { ...obj, x: nextX, y: nextY },
-                      venue.width,
-                      venue.depth
-                    );
+                    let placed: VenueObject;
+                    if (obj.anchor) {
+                      const nextAnchor = snapPointToWallAnchor(
+                        nextX,
+                        nextY,
+                        obj,
+                        venue.width,
+                        venue.depth
+                      );
+                      placed = applyWallAnchor(
+                        { ...obj, anchor: nextAnchor },
+                        venue.width,
+                        venue.depth
+                      );
+                    } else {
+                      placed = clampToVenue(
+                        { ...obj, x: nextX, y: nextY },
+                        venue.width,
+                        venue.depth
+                      );
+                    }
                     e.target.position({
-                      x: clamped.x * PX_PER_M,
-                      y: clamped.y * PX_PER_M,
+                      x: placed.x * PX_PER_M,
+                      y: placed.y * PX_PER_M,
                     });
-                    onUpdateObject(clamped, true);
+                    e.target.rotation(placed.rotation);
+                    onUpdateObject(placed, true);
                   }}
                   onTransformEnd={(e) => {
                     const node = e.target;
@@ -535,6 +665,7 @@ export function VenueCanvas({
                         x: nextX,
                         y: nextY,
                         rotation: nextRotation,
+                        facing: obj.facing !== undefined ? nextRotation : undefined,
                         r: nextR,
                       };
                     } else {
@@ -551,9 +682,32 @@ export function VenueCanvas({
                         x: nextX,
                         y: nextY,
                         rotation: nextRotation,
+                        facing: obj.facing !== undefined ? nextRotation : undefined,
                         w: nextW,
                         d: nextD,
                       };
+                    }
+
+                    if (updated.anchor) {
+                      const nextAnchor = snapPointToWallAnchor(
+                        updated.x,
+                        updated.y,
+                        updated,
+                        venue.width,
+                        venue.depth
+                      );
+                      const anchored = applyWallAnchor(
+                        { ...updated, anchor: nextAnchor },
+                        venue.width,
+                        venue.depth
+                      );
+                      node.position({
+                        x: anchored.x * PX_PER_M,
+                        y: anchored.y * PX_PER_M,
+                      });
+                      node.rotation(anchored.rotation);
+                      onUpdateObject(anchored, true);
+                      return;
                     }
 
                     const clamped = clampToVenue(updated, venue.width, venue.depth);
@@ -573,11 +727,11 @@ export function VenueCanvas({
                     />
                   )}
 
-                  {/* Draught zone indicator */}
-                  {(obj.type === "gate" || obj.type === "open_side") && obj.draught && (
+                  {/* Draught zone indicator (only rendered when clearance overlay is off to avoid double boxes) */}
+                  {!showClearances && (obj.type === "gate" || obj.type === "open_side") && obj.draught && (
                     <Rect
                       x={-((obj.w ?? 3) * PX_PER_M) / 2}
-                      y={-((obj.d ?? 0.5) * PX_PER_M) / 2}
+                      y={((obj.d ?? 0.5) * PX_PER_M) / 2}
                       width={(obj.w ?? 3) * PX_PER_M}
                       height={3.5 * PX_PER_M}
                       fill="#7BA7C7"
@@ -611,7 +765,7 @@ export function VenueCanvas({
                     />
                   )}
 
-                  {/* ID / Custom Label */}
+                  {/* ID / Custom Label (offset gate label inward so wall edge never clips it) */}
                   <Text
                     text={
                       planIcons
@@ -621,7 +775,11 @@ export function VenueCanvas({
                         : obj.id
                     }
                     x={-((effectiveR ? effectiveR * 2 : obj.w ?? 2) * PX_PER_M) / 2}
-                    y={-5}
+                    y={
+                      obj.type === "gate" && obj.anchor
+                        ? ((obj.d ?? 0.5) * PX_PER_M) / 2 + 4
+                        : -5
+                    }
                     width={(effectiveR ? effectiveR * 2 : obj.w ?? 2) * PX_PER_M}
                     align="center"
                     fontFamily="Noto Sans, system-ui, sans-serif"

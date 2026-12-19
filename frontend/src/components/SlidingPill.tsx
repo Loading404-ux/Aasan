@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
+import { playPillSlide } from "@/lib/sound";
 
 export interface PillOption<T extends string> {
   value: T;
@@ -72,8 +73,9 @@ export function SlidingPill<T extends string>({
           width: `${pill.width}px`,
         }}
       />
-      {options.map((opt) => {
+      {options.map((opt, idx) => {
         const isActive = opt.value === value;
+        const activeIdx = options.findIndex((o) => o.value === value);
         return (
           <button
             key={opt.value}
@@ -83,7 +85,12 @@ export function SlidingPill<T extends string>({
             type="button"
             role="tab"
             aria-selected={isActive}
-            onClick={() => onChange(opt.value)}
+            onClick={() => {
+              if (opt.value !== value) {
+                playPillSlide(idx > activeIdx ? 1 : -1);
+              }
+              onChange(opt.value);
+            }}
             className={cn(
               "relative z-10 inline-flex items-center justify-center rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-200",
               fullWidth && "flex-1",

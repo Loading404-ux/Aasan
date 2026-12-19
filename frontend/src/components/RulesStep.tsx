@@ -22,7 +22,131 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { computeGuestSummary } from "@/lib/guest-csv";
-import { FriendZone, RuleRowItem, useEventStore } from "@/store/useEventStore";
+import { DEFAULT_RULE_PACK } from "@/engine/rules";
+import type { RulePack } from "@/engine/models";
+import { FriendZone, useEventStore } from "@/store/useEventStore";
+
+type RuleTabId = "elders" | "families" | "venue";
+
+interface EngineRuleMeta {
+  storeId: string;
+  label: string;
+  tooltip: string;
+  tab: RuleTabId;
+}
+
+const HARD_RULE_META: Record<keyof RulePack["hard"], EngineRuleMeta> = {
+  capacity: {
+    storeId: "hard_capacity",
+    label: "Table capacity (seated <= seats)",
+    tooltip: "No table can hold more guests than its seat count.",
+    tab: "elders",
+  },
+  wheelchair: {
+    storeId: "hard_wheelchair",
+    label: "Wheelchair spots + clear 0.9 m route",
+    tooltip: "Every wheelchair user needs a matching spot and clear access route.",
+    tab: "elders",
+  },
+  lockedPin: {
+    storeId: "hard_pin",
+    label: "Pinned seats stay locked",
+    tooltip: "Pinned guests or tables never move during solving or replanning.",
+    tab: "elders",
+  },
+  avoidPair: {
+    storeId: "hard_avoid",
+    label: "Hard avoid pairs never share a table",
+    tooltip: "Households marked hard-avoid are strictly separated.",
+    tab: "families",
+  },
+};
+
+const SOFT_RULE_META: Record<keyof RulePack["soft"], EngineRuleMeta> = {
+  elderWarmth: {
+    storeId: "soft_elder_warmth",
+    label: "Elder / mobility at warm tables",
+    tooltip: "Prefers tables near heaters and away from cold draughts for seniors.",
+    tab: "elders",
+  },
+  speakerNoise: {
+    storeId: "soft_speaker",
+    label: "Seniors away from speakers",
+    tooltip: "Keeps senior guests farther from speakers and DJ setups.",
+    tab: "elders",
+  },
+  speakerNoiseAll: {
+    storeId: "soft_speaker_all",
+    label: "Speaker noise (all guests)",
+    tooltip: "Mildly prefers quieter tables away from speakers for everyone.",
+    tab: "elders",
+  },
+  avoidDistance: {
+    storeId: "soft_avoid_dist",
+    label: "Avoid pairs as far apart as possible",
+    tooltip: "Maximizes distance between soft-avoid households.",
+    tab: "families",
+  },
+  vipStage: {
+    storeId: "soft_vip_stage",
+    label: "VIP / close family near stage",
+    tooltip: "Seats VIP and close family households closer to the stage.",
+    tab: "families",
+  },
+  householdTogether: {
+    storeId: "soft_hh_together",
+    label: "Split households at adjacent tables",
+    tooltip: "Keeps split oversized households at neighbouring tables.",
+    tab: "families",
+  },
+  sameSideAge: {
+    storeId: "soft_same_side",
+    label: "Same side & friend groups together",
+    tooltip: "Clusters bride/groom sides and friend groups together.",
+    tab: "families",
+  },
+  clusterCompactness: {
+    storeId: "soft_compactness",
+    label: "Cluster compactness (side & friend groups)",
+    tooltip: "Minimizes average distance between tables of the same side/group.",
+    tab: "families",
+  },
+  moveCost: {
+    storeId: "soft_move_cost",
+    label: "Replan move cost (minimise moves)",
+    tooltip: "Penalizes moving already-seated households during replanning.",
+    tab: "families",
+  },
+  childrenFromBar: {
+    storeId: "soft_children_bar",
+    label: "Children away from bar",
+    tooltip: "Seats households with children farther from the bar.",
+    tab: "venue",
+  },
+  dietProximity: {
+    storeId: "soft_diet_prox",
+    label: "Diet proximity to matching buffet",
+    tooltip: "Seats guests closer to buffets matching their majority diet.",
+    tab: "venue",
+  },
+  jainFarNonveg: {
+    storeId: "soft_jain_nonveg",
+    label: "Jain households far from non-veg & bar",
+    tooltip: "Keeps Jain households farther from non-veg buffets and the bar.",
+    tab: "venue",
+  },
+};
+
+interface DisplayRuleItem {
+  engineId: string;
+  storeId: string;
+  label: string;
+  tooltip: string;
+  tab: RuleTabId;
+  type: "hard" | "soft";
+  weight: number;
+  enabled: boolean;
+}
 
 const ZONE_OPTIONS: { value: FriendZone; label: string }[] = [
   { value: "none", label: "None" },
@@ -33,29 +157,6 @@ const ZONE_OPTIONS: { value: FriendZone; label: string }[] = [
   { value: "parking", label: "Near parking" },
 ];
 
-const ELDERS_IDS = new Set([
-  "hard_capacity",
-  "hard_wheelchair",
-  "hard_pin",
-  "soft_elder_warmth",
-  "soft_speaker",
-  "soft_speaker_all",
-]);
-const FAMILIES_IDS = new Set([
-  "hard_avoid",
-  "soft_avoid_dist",
-  "soft_vip_stage",
-  "soft_hh_together",
-  "soft_same_side",
-  "soft_compactness",
-  "soft_move_cost",
-]);
-const VENUE_IDS = new Set([
-  "soft_children_bar",
-  "soft_diet_prox",
-  "soft_jain_nonveg",
-]);
-
 export function RulesStep() {
   const venue = useEventStore((s) => s.venue);
   const guests = useEventStore((s) => s.guests);
@@ -65,6 +166,46 @@ export function RulesStep() {
   const setActiveStep = useEventStore((s) => s.setActiveStep);
 
   const summary = useMemo(() => computeGuestSummary(guests), [guests]);
+
+  // Derive visible rules directly from engine DEFAULT_RULE_PACK (single source of truth)
+  const displayRules = useMemo<DisplayRuleItem[]>(() => {
+    const storeById = new Map(rules.rows.map((r) => [r.id, r]));
+    const items: DisplayRuleItem[] = [];
+
+    for (const key of Object.keys(DEFAULT_RULE_PACK.hard) as (keyof RulePack["hard"])[]) {
+      const meta = HARD_RULE_META[key];
+      if (!meta) continue;
+      items.push({
+        engineId: `hard.${key}`,
+        storeId: meta.storeId,
+        label: meta.label,
+        tooltip: meta.tooltip,
+        tab: meta.tab,
+        type: "hard",
+        weight: 5,
+        enabled: true,
+      });
+    }
+
+    for (const key of Object.keys(DEFAULT_RULE_PACK.soft) as (keyof RulePack["soft"])[]) {
+      const meta = SOFT_RULE_META[key];
+      if (!meta) continue;
+      const storeRow = storeById.get(meta.storeId);
+      const packDefaultScaled = Math.round((DEFAULT_RULE_PACK.soft[key] ?? 0) * 3);
+      items.push({
+        engineId: `soft.${key}`,
+        storeId: meta.storeId,
+        label: meta.label,
+        tooltip: meta.tooltip,
+        tab: meta.tab,
+        type: "soft",
+        weight: storeRow?.weight ?? packDefaultScaled,
+        enabled: storeRow?.enabled ?? true,
+      });
+    }
+
+    return items;
+  }, [rules.rows]);
 
   const friendGroups = useMemo(() => {
     const counts = new Map<string, number>();
@@ -115,14 +256,17 @@ export function RulesStep() {
     toast.success(`Applied "${preset === "seniors" ? "Seniors first" : preset === "social" ? "Social" : "Balanced"}" preset`);
   }
 
-  function renderRuleList(rows: RuleRowItem[]) {
+  function renderRuleList(rows: DisplayRuleItem[]) {
     return (
       <div className="divide-y divide-border">
         {rows.map((row) => {
           const isHard = row.type === "hard";
           return (
             <div
-              key={row.id}
+              key={row.engineId}
+              data-rule-id={row.engineId}
+              data-rule-type={row.type}
+              data-rule-weight={isHard ? "fixed" : String(row.weight)}
               className="px-4 py-3 flex flex-wrap items-center justify-between gap-4 hover:bg-ivory/50 transition-colors"
             >
               <div className="flex items-center gap-2.5 min-w-0">
@@ -131,14 +275,14 @@ export function RulesStep() {
                     <TooltipTrigger render={<span className="text-rani" />}>
                       <Lock className="size-3.5" />
                     </TooltipTrigger>
-                    <TooltipContent>Always on (hard rule)</TooltipContent>
+                    <TooltipContent>Always on (hard rule): {row.tooltip}</TooltipContent>
                   </Tooltip>
                 ) : (
                   <Tooltip>
                     <TooltipTrigger render={<span className="text-muted-foreground" />}>
                       <Info className="size-3.5" />
                     </TooltipTrigger>
-                    <TooltipContent>Soft preference weighted from 0 to 5</TooltipContent>
+                    <TooltipContent>{row.tooltip}</TooltipContent>
                   </Tooltip>
                 )}
                 <span className="text-xs font-medium text-ink">{row.label}</span>
@@ -161,9 +305,10 @@ export function RulesStep() {
                       step={1}
                       disabled={!row.enabled}
                       value={[row.weight]}
+                      aria-label={`Weight for ${row.engineId}`}
                       onValueChange={(val) => {
                         const next = Array.isArray(val) ? val[0] : val;
-                        updateRuleRow(row.id, { weight: Number(next) });
+                        updateRuleRow(row.storeId, { weight: Number(next) });
                       }}
                     />
                     <span className="w-4 text-right tabular-nums text-xs font-bold text-ink">
@@ -175,9 +320,9 @@ export function RulesStep() {
                   checked={row.enabled}
                   disabled={isHard}
                   onCheckedChange={(checked) =>
-                    updateRuleRow(row.id, { enabled: Boolean(checked) })
+                    updateRuleRow(row.storeId, { enabled: Boolean(checked) })
                   }
-                  aria-label={`Toggle ${row.label}`}
+                  aria-label={`Toggle ${row.label} (${row.engineId})`}
                 />
               </div>
             </div>
@@ -225,14 +370,30 @@ export function RulesStep() {
             >
               Social
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setActiveStep("plan")}
-              className="aasan-press font-semibold"
-            >
-              Continue to Plan
-            </Button>
+            {guests.length === 0 ? (
+              <Tooltip>
+                <TooltipTrigger render={<span className="inline-flex" />}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled
+                    className="aasan-press font-semibold"
+                  >
+                    Continue to Plan
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Upload guests or load demo to continue</TooltipContent>
+              </Tooltip>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setActiveStep("plan")}
+                className="aasan-press font-semibold"
+              >
+                Continue to Plan
+              </Button>
+            )}
           </div>
         </div>
 
@@ -269,19 +430,19 @@ export function RulesStep() {
 
           <TabsContent value="elders" className="aasan-fade-up">
             <Card className="py-0 overflow-hidden">
-              {renderRuleList(rules.rows.filter((r) => ELDERS_IDS.has(r.id)))}
+              {renderRuleList(displayRules.filter((r) => r.tab === "elders"))}
             </Card>
           </TabsContent>
 
           <TabsContent value="families" className="aasan-fade-up">
             <Card className="py-0 overflow-hidden">
-              {renderRuleList(rules.rows.filter((r) => FAMILIES_IDS.has(r.id)))}
+              {renderRuleList(displayRules.filter((r) => r.tab === "families"))}
             </Card>
           </TabsContent>
 
           <TabsContent value="venue" className="aasan-fade-up">
             <Card className="py-0 overflow-hidden">
-              {renderRuleList(rules.rows.filter((r) => VENUE_IDS.has(r.id)))}
+              {renderRuleList(displayRules.filter((r) => r.tab === "venue"))}
             </Card>
           </TabsContent>
         </Tabs>

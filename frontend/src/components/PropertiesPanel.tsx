@@ -20,8 +20,22 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { BuffetServes, VenueData, VenueObject, WarmthOverride } from "@/types/venue";
-import { clampToVenue, getRoundTableRadius, PALETTE_ITEMS } from "@/lib/venue-utils";
+import {
+  AnchorFrom,
+  BuffetServes,
+  VenueData,
+  VenueObject,
+  WallSide,
+  WarmthOverride,
+} from "@/types/venue";
+import {
+  applyWallAnchor,
+  clampToVenue,
+  getObjectFacing,
+  getRoundTableRadius,
+  PALETTE_ITEMS,
+  snapPointToWallAnchor,
+} from "@/lib/venue-utils";
 
 interface PropertiesPanelProps {
   venue: VenueData;
@@ -184,6 +198,156 @@ export const PropertiesPanel = React.memo(function PropertiesPanel({
                 }
                 className="h-8 text-xs tabular-nums"
               />
+            </div>
+
+            {(selectedObject.type === "washroom" ||
+              selectedObject.type === "gate" ||
+              selectedObject.type === "bar" ||
+              selectedObject.type === "buffet" ||
+              selectedObject.type === "speaker" ||
+              selectedObject.type === "stage") && (
+              <div className="space-y-1">
+                <Label htmlFor="obj-facing" className="text-[11px]">
+                  Facing (deg, 0 = south)
+                </Label>
+                <Input
+                  id="obj-facing"
+                  type="number"
+                  step={90}
+                  value={getObjectFacing(selectedObject)}
+                  onChange={(e) =>
+                    updateField({
+                      facing: ((Number(e.target.value) % 360) + 360) % 360,
+                    })
+                  }
+                  className="h-8 text-xs tabular-nums"
+                />
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-border/60 space-y-2">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="obj-wall-anchor" className="text-xs">
+                  Attach to wall
+                </Label>
+                <Switch
+                  id="obj-wall-anchor"
+                  checked={Boolean(selectedObject.anchor)}
+                  onCheckedChange={(checked) => {
+                    if (checked) {
+                      const anchor = snapPointToWallAnchor(
+                        selectedObject.x,
+                        selectedObject.y,
+                        selectedObject,
+                        venue.width,
+                        venue.depth
+                      );
+                      onUpdateObject(
+                        applyWallAnchor({ ...selectedObject, anchor, facing: undefined }, venue.width, venue.depth),
+                        true
+                      );
+                    } else {
+                      onUpdateObject({ ...selectedObject, anchor: undefined }, true);
+                    }
+                  }}
+                />
+              </div>
+
+              {selectedObject.anchor && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="col-span-2 space-y-1">
+                    <Label className="text-[10px] text-muted-foreground">Wall</Label>
+                    <Select
+                      value={selectedObject.anchor.wall}
+                      onValueChange={(val) => {
+                        if (!val || !selectedObject.anchor) return;
+                        onUpdateObject(
+                          applyWallAnchor(
+                            {
+                              ...selectedObject,
+                              facing: undefined,
+                              anchor: { ...selectedObject.anchor, wall: val as WallSide },
+                            },
+                            venue.width,
+                            venue.depth
+                          ),
+                          true
+                        );
+                      }}
+                    >
+                      <SelectTrigger className="h-7 w-full px-2 text-[11px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-card text-foreground border border-border">
+                        <SelectItem value="top">Top</SelectItem>
+                        <SelectItem value="bottom">Bottom</SelectItem>
+                        <SelectItem value="left">Left</SelectItem>
+                        <SelectItem value="right">Right</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1 min-w-0">
+                    <Label className="text-[10px] text-muted-foreground">From</Label>
+                    <Select
+                      value={selectedObject.anchor.from}
+                      onValueChange={(val) => {
+                        if (!val || !selectedObject.anchor) return;
+                        onUpdateObject(
+                          applyWallAnchor(
+                            {
+                              ...selectedObject,
+                              anchor: { ...selectedObject.anchor, from: val as AnchorFrom },
+                            },
+                            venue.width,
+                            venue.depth
+                          ),
+                          true
+                        );
+                      }}
+                    >
+                      <SelectTrigger className="h-7 w-full px-2 text-[11px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-card text-foreground border border-border">
+                        <SelectItem value="start">Start</SelectItem>
+                        <SelectItem value="end">End</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1 min-w-0">
+                    <Label htmlFor="obj-anchor-offset" className="text-[10px] text-muted-foreground">
+                      Offset (m)
+                    </Label>
+                    <Input
+                      id="obj-anchor-offset"
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={selectedObject.anchor.offset}
+                      onChange={(e) => {
+                        if (!selectedObject.anchor) return;
+                        onUpdateObject(
+                          applyWallAnchor(
+                            {
+                              ...selectedObject,
+                              anchor: {
+                                ...selectedObject.anchor,
+                                offset: Math.max(0, Number(e.target.value)),
+                              },
+                            },
+                            venue.width,
+                            venue.depth
+                          ),
+                          true
+                        );
+                      }}
+                      className="h-7 w-full px-2 text-[11px] tabular-nums"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </AccordionContent>
         </AccordionItem>

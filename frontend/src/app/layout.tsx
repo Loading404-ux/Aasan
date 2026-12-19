@@ -21,7 +21,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col bg-ivory text-ink font-sans selection:bg-peacock/20 selection:text-ink">
         <TooltipProvider delay={200}>
           {children}
-          <Toaster position="bottom-right" richColors />
+          <Toaster position="top-right" richColors />
         </TooltipProvider>
       </body>
     </html>
