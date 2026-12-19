@@ -40,7 +40,8 @@ test.describe("UI Parity Guard", () => {
     await expect(page.getByRole("button", { name: /Apply \(/ })).toBeDisabled();
 
     // Rules step with 0 guests -> Continue to Plan must be disabled
-    await page.getByRole("button", { name: /Rules/ }).click();
+    await page.getByRole("navigation", { name: "Workflow steps", exact: true })
+      .getByRole("button", { name: /^(?:\d+\s+)?Rules$/ }).click();
     await expect(page.getByRole("button", { name: "Continue to Plan" }).first()).toBeDisabled();
     await expect(page.getByRole("button", { name: "Continue: Plan" })).toBeDisabled();
   });
@@ -51,11 +52,13 @@ test.describe("UI Parity Guard", () => {
     await page.getByRole("button", { name: "Load demo" }).click();
 
     // Upload guests_392_clean.csv via Guests step
-    await page.getByRole("button", { name: /Guests/ }).click();
+    await page.getByRole("navigation", { name: "Workflow steps", exact: true })
+      .getByRole("button", { name: /^(?:\d+\s+)?Guests$/ }).click();
     const fileInput = page.locator('input[type="file"][accept*="csv"]');
     await fileInput.setInputFiles(CLEAN_CSV);
 
-    await page.getByRole("button", { name: /Rules/ }).click();
+    await page.getByRole("navigation", { name: "Workflow steps", exact: true })
+      .getByRole("button", { name: /^(?:\d+\s+)?Rules$/ }).click();
 
     const hardKeys = Object.keys(DEFAULT_RULE_PACK.hard);
     const softKeys = Object.keys(DEFAULT_RULE_PACK.soft);
