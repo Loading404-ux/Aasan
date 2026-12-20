@@ -121,13 +121,22 @@ export function scoreTableDiet(
   }
 
   let proximityScore = 0;
+  let minAnyBuffetDist = Infinity;
+  for (const b of buffets) {
+    minAnyBuffetDist = Math.min(minAnyBuffetDist, dist(table.x, table.y, b.x, b.y));
+  }
+
   if (matchingBuffets.length > 0) {
     let minD = Infinity;
     for (const b of matchingBuffets) {
       minD = Math.min(minD, dist(table.x, table.y, b.x, b.y));
     }
     proximityScore = clamp01(1 - minD / maxDist);
-    if (proximityScore >= 0.65) {
+    // Emit NEAR_*_BUFFET only when the matching buffet is actually close (<= 12 m or 25% of diagonal)
+    // AND is the closest buffet (or tied within 1 m of the nearest buffet overall).
+    const nearThreshold = Math.min(12, maxDist * 0.25);
+    const isActuallyNearest = minD <= minAnyBuffetDist + 1.0;
+    if (minD <= nearThreshold && isActuallyNearest) {
       if (dietProfile.majority === "veg" || dietProfile.majority === "jain") {
         reasonCodes.push("NEAR_VEG_BUFFET");
       } else if (dietProfile.majority === "nonveg") {

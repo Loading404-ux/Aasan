@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Minimal, non-fatiguing Web Audio API foley engine for Aasan.
+ * Minimal, non-fatiguing Web Audio API foley engine for Samaroh.
  * Warm low-mid acoustic envelopes inspired by tactile desktop interfaces.
  * Zero external assets, zero dependencies.
  */

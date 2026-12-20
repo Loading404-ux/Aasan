@@ -1,6 +1,6 @@
-# Aasan: Shaadi Seating Solver
+# Samaroh: Shaadi Seating Solver
 
-*Aasan (आसन) means seat, and sounds like aasaan (आसान), easy. Name and domain availability not checked.*
+*Samaroh (समारोह) means celebration or gathering. Name and domain availability not checked.*
 
 Status: proposal. Nothing is built or tested.
 

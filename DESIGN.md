@@ -1,4 +1,4 @@
-# Aasan: Design
+# Samaroh: Design
 
 Proposal. Nothing is built or tested.
 

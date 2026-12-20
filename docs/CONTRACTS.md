@@ -1,4 +1,4 @@
-# Aasan Venue & Layout Contracts
+# Samaroh Venue & Layout Contracts
 
 This document defines the geometric conventions shared by the 2D canvas, auto-layout/reflow engine, and future 3D view.
 

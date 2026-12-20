@@ -270,11 +270,11 @@ export default function VenueEditorPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "aasan-event.json";
+    a.download = "samaroh-event.json";
     a.click();
     URL.revokeObjectURL(url);
     playSave();
-    toast.success("Exported aasan-event.json");
+    toast.success("Exported samaroh-event.json");
   }
 
   function handleImportJson(e: React.ChangeEvent<HTMLInputElement>) {
@@ -446,12 +446,12 @@ export default function VenueEditorPage() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/swyra-micro-white.svg"
-                alt="Aasan logo"
+                alt="Samaroh logo"
                 className="size-5 object-contain"
               />
             </div>
             <div className="leading-tight">
-              <h1 className="text-sm font-bold tracking-tight text-ink">Aasan</h1>
+              <h1 className="text-sm font-bold tracking-tight text-ink">Samaroh</h1>
               <p className="text-[11px] text-muted-foreground tabular-nums">
                 {venue.width}×{venue.depth}m · {stats.tables}t · {stats.seats}s · {guests.length}g · {stats.wheelchair} WC
               </p>

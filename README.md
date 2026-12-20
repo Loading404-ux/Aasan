@@ -1,8 +1,8 @@
-# Aasan (आसन)
+# Samaroh (समारोह)
 
 **Shaadi Seating Solver & Venue Planner** — plan seating for winter weddings with a 2D drag-and-drop venue editor, guest parsing (CSV & Hinglish text via Amazon Bedrock), constraint-based seating solver, and an interactive read-only 3D walkthrough.
 
-*Aasan (आसन) means seat, and sounds like aasaan (आसान), easy.*
+*Samaroh (समारोह) means celebration or gathering.*
 
 ## Features
 

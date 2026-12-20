@@ -614,7 +614,7 @@ export default function VenueScene(){
     {verify&&<p className="mt-2 text-xs">{verify.valid?"Hard rules verified":verify.violationCount+" hard-rule violations"}</p>}
     {setting==="open"&&<details className="mt-2 text-xs">
       <summary>3D asset credit</summary>
-      Oak Tree by <a href="https://vinish.dev/free-3d-models/trees#oak-tree">vinish.dev</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Adapted for Aasan.
+      Oak Tree by <a href="https://vinish.dev/free-3d-models/trees#oak-tree">vinish.dev</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Adapted for Samaroh.
     </details>}
           </section>
         </div>

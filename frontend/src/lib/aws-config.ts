@@ -39,7 +39,7 @@ export function getAwsConfigStatus(): AwsConfigStatus {
     checkedOnce = true;
     if (missing.length > 0) {
       console.error(
-        `[Aasan AWS Config] Missing environment variable(s): ${missing.join(
+        `[Samaroh AWS Config] Missing environment variable(s): ${missing.join(
           ", "
         )}. Set them in .env (e.g. AWS_ACCESS_KEY_ID=..., AWS_SECRET_ACCESS_KEY=..., AWS_REGION=ap-south-1, BEDROCK_MODEL_ID=...).`
       );

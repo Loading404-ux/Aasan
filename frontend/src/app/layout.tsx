@@ -11,7 +11,7 @@ const notoSans = Noto_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Aasan — Shaadi Venue & Seating Planner",
+  title: "Samaroh — Shaadi Venue & Seating Planner",
   description: "2D winter wedding venue floor plan and seating solver",
 };
 
